@@ -18,7 +18,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
-import org.jellyfin.sdk.api.client.exception.InvalidStatusException
+import org.jellyfin.sdk.api.client.exception.ApiClientException
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.request.GetEpisodesRequest
@@ -44,12 +44,15 @@ class DatePlayedService
                 .newBuilder()
                 .maximumSize(AppPreference.HomePageItems.max)
                 .expireAfterWrite(2, TimeUnit.HOURS)
-                .build<SeriesItemId, Deferred<LocalDateTime>>()
+                .build<SeriesItemId, Deferred<LocalDateTime?>>()
 
+        /**
+         * @return the date or null if it couldn't be fetched
+         */
         private fun getLastPlayed(
             seriesId: UUID,
             item: BaseItem,
-        ): Deferred<LocalDateTime> {
+        ): Deferred<LocalDateTime?> {
             val request =
                 GetEpisodesRequest(
                     seriesId = seriesId,
@@ -73,14 +76,14 @@ class DatePlayedService
                     } else {
                         result
                     }
-                } catch (ex: InvalidStatusException) {
+                } catch (ex: ApiClientException) {
                     Timber.w(
                         "Error fetching series=%s, item=%s: %s",
                         seriesId,
                         item.id,
                         ex.localizedMessage,
                     )
-                    LocalDateTime.MIN.coerceAtLeast(premiereDate ?: LocalDateTime.MIN)
+                    null
                 }
             }
         }
@@ -95,10 +98,13 @@ class DatePlayedService
             withContext(WholphinDispatchers.IO) {
                 val seriesId = item.data.seriesId
                 return@withContext if (seriesId != null) {
-                    datePlayedCache
-                        .get(SeriesItemId(seriesId, item.id)) {
-                            getLastPlayed(seriesId, item)
-                        }.await()
+                    val key = SeriesItemId(seriesId, item.id)
+                    val lastPlayed = datePlayedCache.get(key) { getLastPlayed(seriesId, item) }.await()
+                    if (lastPlayed == null) {
+                        // Try again next time
+                        datePlayedCache.invalidate(key)
+                    }
+                    lastPlayed ?: item.data.premiereDate ?: LocalDateTime.MIN
                 } else {
                     null
                 }
