@@ -500,7 +500,7 @@ fun SeerrDiscoverPage(
             }
         }
         CompositionLocalProvider(
-            LocalBringIntoViewSpec provides ScrollToTopBringIntoViewSpec(spaceAbovePx),
+            LocalBringIntoViewSpec provides remember(spaceAbovePx) { ScrollToTopBringIntoViewSpec(spaceAbovePx) },
         ) {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
