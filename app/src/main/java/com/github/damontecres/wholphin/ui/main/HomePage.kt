@@ -336,7 +336,7 @@ fun HomePageContent(
                 }
             val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
             CompositionLocalProvider(
-                LocalBringIntoViewSpec provides ScrollToTopBringIntoViewSpec(spaceAbovePx),
+                LocalBringIntoViewSpec provides remember(spaceAbovePx) { ScrollToTopBringIntoViewSpec(spaceAbovePx) },
             ) {
                 LazyColumn(
                     state = listState,

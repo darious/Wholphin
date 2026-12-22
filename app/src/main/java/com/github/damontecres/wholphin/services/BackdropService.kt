@@ -102,6 +102,10 @@ class BackdropService
             imageUrl: String?,
         ) {
             delay(500)
+            if (_backdropFlow.value.itemId != itemId) {
+                // Already moved on to another item, so skip fetching this image
+                return
+            }
             val backdropStyle =
                 preferences.data
                     .firstOrNull()
