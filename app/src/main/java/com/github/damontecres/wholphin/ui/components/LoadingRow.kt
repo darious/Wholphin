@@ -49,6 +49,7 @@ fun LoadingRow(
             },
             onLongClick = onLongClick,
             imageHeight = Cards.height2x3,
+            showImageOverlay = true,
             modifier =
                 mod
                     .ifElse(

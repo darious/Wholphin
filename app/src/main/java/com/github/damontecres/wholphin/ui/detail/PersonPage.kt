@@ -429,6 +429,7 @@ fun PersonPageContent(
                         onLongClick = onLongClick,
                         imageHeight = Cards.heightEpisode,
                         aspectRatio = item?.aspectRatio ?: AspectRatios.FOUR_THREE,
+                        showImageOverlay = true,
                         modifier =
                             mod
                                 .ifElse(
