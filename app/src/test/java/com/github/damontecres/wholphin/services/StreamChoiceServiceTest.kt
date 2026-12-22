@@ -291,6 +291,16 @@ class TestStreamChoiceServiceSmart(
         fun data(): Collection<TestInput> =
             listOf(
                 TestInput(
+                    1,
+                    SubtitlePlaybackMode.SMART,
+                    subtitles =
+                        listOf(
+                            subtitle(0, "eng", default = true, forced = true),
+                            subtitle(1, "eng", default = false, forced = false),
+                        ),
+                    streamAudioLang = "spa",
+                ),
+                TestInput(
                     0,
                     SubtitlePlaybackMode.SMART,
                     subtitles =

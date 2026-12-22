@@ -100,6 +100,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.exception.ApiClientException
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.mediaSegmentApi
@@ -210,8 +211,22 @@ class PlaybackViewModel
                         screensaverService.keepScreenOn(false)
                         disconnectPlayer()
                     }
-                    init()
+                    showErrorOnFailure { init() }
                 }
+        }
+
+        /**
+         * Without this, failing to start would leave the loading indicator on forever
+         */
+        private suspend fun showErrorOnFailure(block: suspend () -> Unit) {
+            try {
+                block.invoke()
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                Timber.e(ex, "Error starting playback")
+                _state.update { it.copy(loading = LoadingState.Error("Error starting playback", ex)) }
+            }
         }
 
         private fun disconnectPlayer() {
@@ -385,14 +400,19 @@ class PlaybackViewModel
             val intros =
                 // If not resuming playback & cinema mode is enabled, get potential intros
                 if (positionMs == 0L && preferences.appPreferences.playbackPreferences.cinemaMode) {
-                    api.libraryApi
-                        .getIntros(
-                            itemId = playlistItem.id,
-                            userId = serverRepository.currentUser?.id,
-                        ).content.items
-                        .map {
-                            PlaylistItem.Intro(BaseItem(it))
-                        }
+                    try {
+                        api.libraryApi
+                            .getIntros(
+                                itemId = playlistItem.id,
+                                userId = serverRepository.currentUser?.id,
+                            ).content.items
+                            .map {
+                                PlaylistItem.Intro(BaseItem(it))
+                            }
+                    } catch (ex: ApiClientException) {
+                        Timber.w(ex, "Error fetching intros, continuing without")
+                        emptyList()
+                    }
                 } else {
                     emptyList()
                 }
@@ -417,8 +437,16 @@ class PlaybackViewModel
                 playNextUp()
             }
 
-            if (!isPlaylist) {
-                val result = playlistCreator.createFrom(queriedItem)
+            // If not playable, the playlist was already created above
+            if (!isPlaylist && queriedItem.type.playable) {
+                val result =
+                    try {
+                        playlistCreator.createFrom(queriedItem)
+                    } catch (ex: ApiClientException) {
+                        // Already playing, so only next up is affected
+                        Timber.w(ex, "Error creating playlist")
+                        null
+                    }
                 if (result is PlaylistCreationResult.Success && result.playlist.items.isNotEmpty()) {
                     _state.update {
                         it.copy(
@@ -981,6 +1009,7 @@ class PlaybackViewModel
                             subtitleIndex = currentPlayback.subtitleIndex,
                             prefs = preferences,
                         )
+                    updateCurrentPlayback { it?.copy(playingSubtitleIndex = resolvedSubtitleIndex ?: TrackIndex.DISABLED) }
 
                     changeStreams(
                         item = currentItem.item,
@@ -1004,7 +1033,7 @@ class PlaybackViewModel
                     saveTrackSelection(index, MediaStreamType.SUBTITLE)
                     _state.update {
                         it.copy(
-                            currentPlayback = it.currentPlayback?.copy(subtitleIndex = index),
+                            currentPlayback = it.currentPlayback?.copy(subtitleIndex = index, playingSubtitleIndex = index),
                         )
                     }
 
@@ -1017,6 +1046,7 @@ class PlaybackViewModel
                             subtitleIndex = index,
                             prefs = preferences,
                         )
+                    updateCurrentPlayback { it?.copy(playingSubtitleIndex = resolvedIndex ?: TrackIndex.DISABLED) }
 
                     changeStreams(
                         item = currentItem.item,
@@ -1040,7 +1070,7 @@ class PlaybackViewModel
                         item = currentItem.item,
                         sourceId = currentPlayback.mediaSourceInfo.id,
                         audioIndex = currentPlayback.audioIndex,
-                        subtitleIndex = currentPlayback.subtitleIndex,
+                        subtitleIndex = currentPlayback.playingSubtitleIndex,
                         positionMs = onMain { player.currentPosition },
                         enableDirectPlay = true,
                         maxBitrate = newMaxBitrate,
@@ -1337,9 +1367,11 @@ class PlaybackViewModel
                         playlistJob?.cancel()
                         playlistJob =
                             viewModelScope.launchDefault {
-                                val played = play(item, 0)
-                                if (!played) {
-                                    playNextUp()
+                                showErrorOnFailure {
+                                    val played = play(item, 0)
+                                    if (!played) {
+                                        playNextUp()
+                                    }
                                 }
                             }
                     } else {
@@ -1362,9 +1394,11 @@ class PlaybackViewModel
                         playlistJob?.cancel()
                         playlistJob =
                             viewModelScope.launchDefault {
-                                val played = play(item, 0)
-                                if (!played) {
-                                    playPrevious()
+                                showErrorOnFailure {
+                                    val played = play(item, 0)
+                                    if (!played) {
+                                        playPrevious()
+                                    }
                                 }
                             }
                     } else {
@@ -1390,9 +1424,11 @@ class PlaybackViewModel
                         playlistJob?.cancel()
                         playlistJob =
                             viewModelScope.launchDefault {
-                                val played = play(toPlay, 0)
-                                if (!played) {
-                                    playNextUp()
+                                showErrorOnFailure {
+                                    val played = play(toPlay, 0)
+                                    if (!played) {
+                                        playNextUp()
+                                    }
                                 }
                             }
                     } else {
@@ -1419,6 +1455,15 @@ class PlaybackViewModel
             Timber.e(error, "Playback error")
             viewModelScope.launch(WholphinDispatchers.Main + ExceptionHandler()) {
                 state.value.currentPlayback?.let {
+                    if (it.item.type != BaseItemKind.TV_CHANNEL && error.isConnectionProblem && connectionRetries.tryAgain()) {
+                        // The file isn't the problem, so transcoding it wouldn't help
+                        Timber.w("Connection problem during playback, trying again")
+                        delay(CONNECTION_RETRY_DELAY)
+                        if (!released && state.value.currentPlayback?.playSessionId == it.playSessionId) {
+                            player.prepare()
+                        }
+                        return@launch
+                    }
                     when (it.playMethod) {
                         PlayMethod.TRANSCODE -> {
                             _state.update {
@@ -1442,7 +1487,7 @@ class PlaybackViewModel
                                 item = currentItem.item,
                                 sourceId = currentPlayback?.mediaSourceInfo?.id,
                                 audioIndex = currentPlayback?.audioIndex,
-                                subtitleIndex = currentPlayback?.subtitleIndex,
+                                subtitleIndex = currentPlayback?.playingSubtitleIndex,
                                 positionMs = player.currentPosition,
                                 enableDirectPlay = false,
                                 enableDirectStream = false,
@@ -1457,8 +1502,16 @@ class PlaybackViewModel
             }
         }
 
+        private var released = false
+
+        private val connectionRetries = ConnectionRetries()
+
         fun release() {
             Timber.v("release")
+            released = true
+            // If still loading, don't start playing in the background
+            initJob.cancel()
+            playlistJob?.cancel()
             disconnectPlayer()
             activityListener = null
         }
@@ -1671,7 +1724,7 @@ class PlaybackViewModel
             state.value.currentPlayback?.let {
                 if (it.subtitleIndexEnabled) {
                     val result =
-                        itemPlaybackRepository.getTrackModifications(it.item.id, it.subtitleIndex)
+                        itemPlaybackRepository.getTrackModifications(it.item.id, it.playingSubtitleIndex)
                     if (result != null) {
                         Timber.v(
                             "Loading subtitle delay %s for track=%s, itemId=%s",

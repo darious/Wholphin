@@ -91,7 +91,8 @@ class TrackActivityPlaybackListener(
                     PlaybackStopInfo(
                         itemId = state.itemId,
                         positionTicks = position.inWholeTicks.takeIf { it >= 0 },
-                        failed = false,
+                        // Without a position, the server would mark the item as watched
+                        failed = position < Duration.ZERO,
                         playSessionId = state.playSessionId,
                         liveStreamId = state.liveStreamId,
                     ),

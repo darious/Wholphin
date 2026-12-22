@@ -55,6 +55,9 @@ class ScreensaverService
         private val imageUrlService: ImageUrlService,
     ) {
         private val _state = MutableStateFlow(ScreensaverState(false, false, false, false))
+
+        // What the current page has asked for, such as during playback
+        private var keepScreenOnRequested = false
         val state: StateFlow<ScreensaverState> = _state
 
         val keepScreenOn = MutableStateFlow(false)
@@ -68,12 +71,13 @@ class ScreensaverService
                     _state.update {
                         val enabled =
                             prefs.appPreferences.interfacePreferences.screensaverPreference.enabled
-                        keepScreenOnInternal(enabled)
+                        // Preferences can change during playback
+                        keepScreenOnInternal(enabled || keepScreenOnRequested)
                         ScreensaverState(
                             enabled = enabled,
                             enabledTemp = false,
                             active = false,
-                            paused = false,
+                            paused = keepScreenOnRequested,
                             dimEnabled = prefs.appPreferences.interfacePreferences.screensaverPreference.dimEnabled,
                             dimActive = false,
                         )
@@ -172,6 +176,7 @@ class ScreensaverService
          * Signal to the OS for keeping the screen on such as during playback or when the in-app screensaver is active
          */
         fun keepScreenOn(keep: Boolean) {
+            keepScreenOnRequested = keep
             scope.launchDefault {
                 val screensaverEnabled = state.value.enabled
                 val dimEnabled = state.value.dimEnabled
