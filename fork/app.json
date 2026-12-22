@@ -1,0 +1,7 @@
+{
+  "id": "wholphin",
+  "name": "Wholphin D",
+  "description": "Jellyfin on the TV: our build of Wholphin, with our own fixes and speed-ups.",
+  "banner": "banner.png",
+  "certSha256": "b5f0477f8a1e23ef979d3ea2301772bd33c9c71d655941faa8b128c7774233db"
+}

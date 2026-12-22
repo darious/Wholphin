@@ -54,6 +54,19 @@ val gitDescribe =
         .standardOutput.asText
         .getOrElse("v0.0.0")
 
+// The "darious" flavor (see fork/README.md) is versioned by commit count and signed with its own key
+val commitCount =
+    providers
+        .exec { commandLine("git", "rev-list", "--count", "HEAD") }
+        .standardOutput.asText
+        .get()
+        .trim()
+        .toInt()
+val dariousSigning =
+    File(System.getProperty("user.home"), ".config/wholphin/signing.properties")
+        .takeIf { it.exists() }
+        ?.let { file -> Properties().apply { file.inputStream().use { load(it) } } }
+
 kotlin {
     compilerOptions {
         languageVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_4
@@ -82,9 +95,18 @@ configure<ApplicationExtension> {
         testInstrumentationRunner = "com.github.damontecres.wholphin.test.WholphinTestRunner"
 
         buildConfigField("long", "BUILD_TIME", System.currentTimeMillis().toString())
+        buildConfigField("String", "UPSTREAM_VERSION", "\"$versionName\"")
     }
 
     signingConfigs {
+        if (dariousSigning != null) {
+            create("darious") {
+                storeFile = file(dariousSigning.getProperty("storeFile"))
+                storePassword = dariousSigning.getProperty("storePassword")
+                keyAlias = dariousSigning.getProperty("keyAlias")
+                keyPassword = dariousSigning.getProperty("keyPassword")
+            }
+        }
         if (shouldSign.get()) {
             create("ci") {
                 file("ci.keystore").writeBytes(
@@ -163,6 +185,16 @@ configure<ApplicationExtension> {
             manifestPlaceholders += mapOf(featureLeanback to true)
             setFeatureFlag(featureUpdate, false)
             setFeatureFlag(featureDiscover, false)
+        }
+        create("darious") {
+            dimension = "version"
+            applicationId = "dev.darious.wholphin"
+            versionCode = commitCount
+            versionName = "0.$commitCount"
+            signingConfig = signingConfigs.findByName("darious")
+            manifestPlaceholders += mapOf(featureLeanback to true)
+            setFeatureFlag(featureUpdate, false)
+            setFeatureFlag(featureDiscover, true)
         }
     }
     compileOptions {
