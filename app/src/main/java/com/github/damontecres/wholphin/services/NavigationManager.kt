@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.services
 
 import androidx.navigation3.runtime.NavBackStack
 import com.github.damontecres.wholphin.ui.nav.Destination
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.acra.ACRA
 import timber.log.Timber
 import javax.inject.Inject
@@ -15,6 +16,11 @@ class NavigationManager
     @Inject
     constructor() {
         var backStack: MutableList<Destination> = NavBackStack(Destination.Home())
+
+        /**
+         * How many intents are being handled which will probably navigate away from the current page
+         */
+        val openingIntents = MutableStateFlow(0)
 
         /**
          * Go to the specified [com.github.damontecres.wholphin.ui.nav.Destination]

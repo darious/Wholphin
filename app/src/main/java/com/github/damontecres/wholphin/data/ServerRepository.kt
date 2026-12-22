@@ -7,8 +7,10 @@ import com.github.damontecres.wholphin.data.model.ServerUserConfig
 import com.github.damontecres.wholphin.services.hilt.IoDispatcher
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -101,15 +103,20 @@ class ServerRepository
                 }
                 Timber.v("Changing user to ${user.name} on ${server.url}")
                 apiClient.update(baseUrl = server.url, accessToken = user.accessToken)
-                val userDto by apiClient.userApi.getCurrentUser()
-                val updatedServer =
-                    try {
-                        val sysInfo by apiClient.systemApi.getPublicSystemInfo()
-                        server.copy(name = sysInfo.serverName, version = sysInfo.version)
-                    } catch (ex: Exception) {
-                        Timber.w(ex, "Exception fetching public system info")
-                        server
+                val updatedServerDeferred =
+                    async {
+                        try {
+                            val sysInfo by apiClient.systemApi.getPublicSystemInfo()
+                            server.copy(name = sysInfo.serverName, version = sysInfo.version)
+                        } catch (ex: CancellationException) {
+                            throw ex
+                        } catch (ex: Exception) {
+                            Timber.w(ex, "Exception fetching public system info")
+                            server
+                        }
                     }
+                val userDto by apiClient.userApi.getCurrentUser()
+                val updatedServer = updatedServerDeferred.await()
                 var updatedUser =
                     user.copy(
                         id = userDto.id,
@@ -123,6 +130,21 @@ class ServerRepository
                 _current.value = currentUser
                 _currentUserDto.value = ServerUserConfig(userDto)
                 return@withContext currentUser
+            }
+
+        /**
+         * Get the current user if already signed in to this server as this user
+         */
+        private fun getCurrentIfSame(
+            server: JellyfinServer,
+            user: JellyfinUser,
+        ): CurrentUser? =
+            _current.value?.takeIf {
+                it.server.id == server.id &&
+                    it.server.url == server.url &&
+                    it.user.id == user.id &&
+                    it.user.accessToken == user.accessToken &&
+                    currentUserDto?.id == user.id
             }
 
         /**
@@ -203,7 +225,9 @@ class ServerRepository
                     if (serverAndUsers != null) {
                         val user = serverAndUsers.users.firstOrNull { it.id == userId }
                         if (user != null && !user.isProtected) {
-                            changeUser(serverAndUsers.server, user)
+                            getCurrentIfSame(serverAndUsers.server, user)
+                                ?.also { mostRecentServerProvider.save(it) }
+                                ?: changeUser(serverAndUsers.server, user)
                         } else {
                             null
                         }

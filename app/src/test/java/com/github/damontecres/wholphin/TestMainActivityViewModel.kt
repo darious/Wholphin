@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
+import org.jellyfin.sdk.api.client.exception.TimeoutException
 import org.jellyfin.sdk.model.UUID
 import org.junit.After
 import org.junit.Assert
@@ -428,5 +430,33 @@ class TestMainActivityViewModel {
                     destination is SetupDestination.ServerList,
                 )
             }
+        }
+
+    @Test
+    fun `Test starting before the network is ready`() =
+        runTest(testDispatcher) {
+            var attempts = 0
+            val result =
+                viewModel.retryConnecting {
+                    if (++attempts < 3) throw TimeoutException("test")
+                    "connected"
+                }
+            Assert.assertEquals("connected", result)
+            Assert.assertEquals(3, attempts)
+        }
+
+    @Test
+    fun `Test errors from the server are not retried`() =
+        runTest(testDispatcher) {
+            var attempts = 0
+            val result =
+                runCatching {
+                    viewModel.retryConnecting {
+                        attempts++
+                        throw InvalidStatusException(404)
+                    }
+                }
+            assertTrue(result.exceptionOrNull() is InvalidStatusException)
+            Assert.assertEquals(1, attempts)
         }
 }

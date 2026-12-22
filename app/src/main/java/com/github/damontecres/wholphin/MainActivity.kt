@@ -76,18 +76,24 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import org.jellyfin.sdk.api.client.exception.ApiClientException
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import timber.log.Timber
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
@@ -228,7 +234,9 @@ class MainActivity : AppCompatActivity() {
             playerBackend = prefs.playbackPreferences.playerBackend
         }
 
-        viewModel.appStart(intent)
+        // If being restored, this is still the intent that originally opened the app, which was already handled.
+        // A new one is delivered by onNewIntent.
+        viewModel.appStart(if (savedInstanceState == null) intent else null)
         setContent {
             MaterialTheme(colorScheme = PurpleThemeColors.darkScheme) {
                 Surface(Modifier.fillMaxSize().semanticsOnlyWhenReadable()) {
@@ -433,40 +441,76 @@ class MainActivityViewModel
         private val mutex = Mutex()
 
         fun appStart(intent: Intent?) {
-            viewModelScope.launchDefault {
-                mutex.withLock {
-                    try {
-                        handleAppUpgrade()
-                    } catch (ex: Exception) {
-                        Timber.e(ex, "Error during app upgrade!")
-                        showToast(
-                            context,
-                            "Error during app upgrade: ${ex.localizedMessage}",
-                        )
-                    }
-
-                    try {
-                        val result = handleIntent(intent)
-                        if (result) {
-                            Timber.i("appStart was handled by intent")
-                            return@withLock
-                        }
-                    } catch (ex: Exception) {
-                        Timber.e(ex, "Error parsing intent")
-                    }
-
-                    try {
-                        handleAppStart()
-                    } catch (ex: Exception) {
-                        Timber.e(ex, "Error during appStart")
-                        setupNavigationManager.navigateTo(SetupDestination.ServerList)
-                    }
+            val isOpening = intent?.action != null && intent.action != Intent.ACTION_MAIN
+            if (isOpening) {
+                navigationManager.openingIntents.update { it + 1 }
+            }
+            val job =
+                viewModelScope.launchDefault {
+                    handleStart(intent)
                 }
+            if (isOpening) {
+                job.invokeOnCompletion { navigationManager.openingIntents.update { it - 1 } }
             }
             viewModelScope.launchDefault {
                 // Create the mediaCodecCapabilitiesTest if needed
                 deviceProfileService.mediaCodecCapabilitiesTest.supportsAVC()
+                // Creating the profile can take a while, so don't leave it until starting playback
+                val current = serverRepository.current.filterNotNull().first()
+                deviceProfileService.getOrCreateDeviceProfile(preferences.data.first(), current.server.serverVersion)
             }
+        }
+
+        private suspend fun handleStart(intent: Intent?) {
+            mutex.withLock {
+                try {
+                    handleAppUpgrade()
+                } catch (ex: Exception) {
+                    Timber.e(ex, "Error during app upgrade!")
+                    showToast(
+                        context,
+                        "Error during app upgrade: ${ex.localizedMessage}",
+                    )
+                }
+
+                try {
+                    val result = retryConnecting { handleIntent(intent) }
+                    if (result) {
+                        Timber.i("appStart was handled by intent")
+                        return@withLock
+                    }
+                } catch (ex: Exception) {
+                    Timber.e(ex, "Error parsing intent")
+                }
+
+                try {
+                    retryConnecting { handleAppStart() }
+                } catch (ex: Exception) {
+                    Timber.e(ex, "Error during appStart")
+                    setupNavigationManager.navigateTo(SetupDestination.ServerList)
+                }
+            }
+        }
+
+        /**
+         * The network may not be ready yet if the device just woke up
+         */
+        @VisibleForTesting
+        internal suspend fun <T> retryConnecting(block: suspend () -> T): T {
+            val start = TimeSource.Monotonic.markNow()
+            repeat(MAX_CONNECT_RETRIES) {
+                try {
+                    return block.invoke()
+                } catch (ex: InvalidStatusException) {
+                    // Connected fine, but the server returned an error
+                    throw ex
+                } catch (ex: ApiClientException) {
+                    if (start.elapsedNow() > MAX_CONNECT_TIME) throw ex
+                    Timber.w(ex, "Could not connect, trying again")
+                }
+                delay(2.seconds)
+            }
+            return block.invoke()
         }
 
         fun appResume() {
@@ -579,6 +623,9 @@ class MainActivityViewModel
             }
         }
     }
+
+private const val MAX_CONNECT_RETRIES = 5
+private val MAX_CONNECT_TIME = 12.seconds
 
 private val Destination?.isPlayback: Boolean
     get() =
