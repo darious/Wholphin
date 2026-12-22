@@ -59,6 +59,7 @@ import com.github.damontecres.wholphin.ui.playback.AnalyticsState
 import com.github.damontecres.wholphin.ui.playback.ControllerViewState
 import com.github.damontecres.wholphin.ui.playback.CurrentPlayback
 import com.github.damontecres.wholphin.ui.playback.PlaybackDialogType
+import com.github.damontecres.wholphin.ui.playback.PlayingFormat
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 import org.jellyfin.sdk.model.api.TrickplayInfoDto
@@ -101,6 +102,8 @@ fun PlaybackOverlay(
     var seekProgressPercent = (seekProgressMs.toDouble() / player.duration).toFloat()
 
     val density = LocalDensity.current
+
+    val formatBadges = remember(currentPlayback) { currentPlayback?.let(PlayingFormat::badges).orEmpty() }
 
     val titleHeight =
         remember(item?.title, density) {
@@ -214,6 +217,7 @@ fun PlaybackOverlay(
                                 },
                         seekBarInteractionSource = seekBarInteractionSource,
                         playMethod = currentPlayback?.playMethod,
+                        formatBadges = formatBadges,
                     )
                 }
 
