@@ -71,6 +71,7 @@ import com.github.damontecres.wholphin.ui.rememberPosition
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.ui.util.ResStringProvider
+import com.github.damontecres.wholphin.ui.util.rememberOpenedItem
 import com.github.damontecres.wholphin.util.ApiRequestPager
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.DiscoverRequestType
@@ -207,6 +208,16 @@ class PersonViewModel
             }
         }
 
+        fun refreshItem(itemId: UUID) {
+            viewModelScope.launchIO {
+                state.value.let { state ->
+                    listOf(state.movies, state.series, state.episodes).forEach {
+                        ((it as? DataLoadingState.Success)?.data as? ApiRequestPager<*>)?.refreshItem(itemId)
+                    }
+                }
+            }
+        }
+
         fun setFavorite(favorite: Boolean) {
             viewModelScope.launchIO {
                 favoriteWatchManager.setFavorite(itemId, favorite)
@@ -235,6 +246,7 @@ fun PersonPage(
         ),
 ) {
     val state by viewModel.state.collectAsState()
+    val onOpenItem = rememberOpenedItem(viewModel::refreshItem)
     when (val st = state.person) {
         is DataLoadingState.Error -> {
             ErrorMessage(st, modifier)
@@ -278,6 +290,7 @@ fun PersonPage(
                 series = state.series,
                 episodes = state.episodes,
                 onClickItem = { index, item ->
+                    onOpenItem.invoke(item.id)
                     viewModel.navigationManager.navigateTo(item.destination())
                 },
                 overviewOnClick = { showOverviewDialog = true },

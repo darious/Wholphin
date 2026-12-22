@@ -463,6 +463,17 @@ class CollectionViewModel
             }
         }
 
+        fun refreshItem(itemId: UUID) {
+            viewModelScope.launchIO {
+                state.value.let { state ->
+                    (state.items as? ApiRequestPager<*>)?.refreshItem(itemId)
+                    state.separateItems.values.forEach {
+                        ((it as? HomeRowLoadingState.Success)?.items as? ApiRequestPager<*>)?.refreshItem(itemId)
+                    }
+                }
+            }
+        }
+
         fun updateBackdrop(item: BaseItem) {
             viewModelScope.launchDefault {
                 val collection = state.value.collection

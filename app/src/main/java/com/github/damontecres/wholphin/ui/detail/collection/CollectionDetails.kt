@@ -50,6 +50,7 @@ import com.github.damontecres.wholphin.ui.data.rememberAddToPlaylistDialog
 import com.github.damontecres.wholphin.ui.main.HomePageHeader
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import com.github.damontecres.wholphin.ui.util.rememberOpenedItem
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
 import com.github.damontecres.wholphin.util.LoadingState
 import timber.log.Timber
@@ -99,9 +100,13 @@ fun CollectionDetails(
         )
 
     // Actions
+    val onOpenItem = rememberOpenedItem(viewModel::refreshItem)
     val onClickItem =
         remember {
-            { _: RowColumn, item: BaseItem -> viewModel.navigateTo(item.destination()) }
+            { _: RowColumn, item: BaseItem ->
+                onOpenItem.invoke(item.id)
+                viewModel.navigateTo(item.destination())
+            }
         }
     val onLongClickItem =
         remember {
@@ -129,6 +134,7 @@ fun CollectionDetails(
             { filter: GetItemsFilter -> viewModel.changeFilter(filter) }
         }
     val onClickPlay = { _: RowColumn, item: BaseItem ->
+        onOpenItem.invoke(item.id)
         viewModel.navigateTo(Destination.Playback(item = item))
     }
     val onClickPlayAll =

@@ -443,6 +443,14 @@ class FavoritesViewModel
             _state.update { it.copy(tabKey = newKey) }
         }
 
+        fun refreshItem(itemId: UUID) {
+            viewModelScope.launchIO {
+                state.value.favorites.values.toList().forEach {
+                    ((it.items as? DataLoadingState.Success)?.data as? ApiRequestPager<*>)?.refreshItem(itemId)
+                }
+            }
+        }
+
         private suspend fun refreshAfterMutate(
             type: BaseItemKind,
             position: Int,

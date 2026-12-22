@@ -32,6 +32,7 @@ import com.github.damontecres.wholphin.ui.components.defaultViewOptions
 import com.github.damontecres.wholphin.ui.components.rememberContextMenu
 import com.github.damontecres.wholphin.ui.data.rememberSortOptions
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import com.github.damontecres.wholphin.ui.util.rememberOpenedItem
 
 @Composable
 fun FavoritesPage(
@@ -75,6 +76,7 @@ fun FavoritesPage(
 
         FavoritesLoadingState.Success -> {
 //    LaunchedEffect(Unit) { focusRequester.tryRequestFocus() }
+            val onOpenItem = rememberOpenedItem(viewModel::refreshItem)
             KeyedTabbedPage(
                 selectedTabKey = state.tabKey,
                 updateSelectedTabKey = viewModel::updateSelectedTabKey,
@@ -91,6 +93,7 @@ fun FavoritesPage(
                         remember(type) {
                             GridClickActions(
                                 onClickItem = { _, item ->
+                                    onOpenItem.invoke(item.id)
                                     viewModel.navigationManager.navigateTo(
                                         item.destination(),
                                     )

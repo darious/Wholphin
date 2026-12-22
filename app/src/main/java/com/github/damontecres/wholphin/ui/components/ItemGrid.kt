@@ -33,6 +33,7 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.rememberInt
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import com.github.damontecres.wholphin.ui.util.rememberOpenedItem
 import com.github.damontecres.wholphin.util.ApiRequestPager
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
@@ -144,6 +145,12 @@ class ItemGridViewModel
             }
         }
 
+        fun refreshItem(itemId: UUID) {
+            viewModelScope.launchIO {
+                ((state.value.items as? DataLoadingState.Success)?.data as? ApiRequestPager<*>)?.refreshItem(itemId)
+            }
+        }
+
         override fun setWatched(
             position: Int,
             itemId: UUID,
@@ -193,6 +200,7 @@ fun ItemGrid(
         ),
 ) {
     val contextMenu = rememberContextMenu(preferences, viewModel)
+    val onOpenItem = rememberOpenedItem(viewModel::refreshItem)
 
     val state by viewModel.state.collectAsState()
     when (val st = state.items) {
@@ -220,13 +228,17 @@ fun ItemGrid(
                     pager = st.data,
                     onClickItem = { index: Int, item: BaseItem ->
                         position = index
+                        onOpenItem.invoke(item.id)
                         viewModel.navigateTo(item.destination(index))
                     },
                     onLongClickItem = { index: Int, item: BaseItem ->
                         position = index
                         contextMenu.showContextMenu(index, item)
                     },
-                    onClickPlay = { _, item -> viewModel.navigateTo(Destination.Playback(item)) },
+                    onClickPlay = { _, item ->
+                        onOpenItem.invoke(item.id)
+                        viewModel.navigateTo(Destination.Playback(item))
+                    },
                     letterPosition = { c: Char -> 0 },
                     gridFocusRequester = focusRequester,
                     showJumpButtons = false,
