@@ -1,8 +1,10 @@
 package com.github.damontecres.wholphin.ui.playback
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.media.MediaCodecList
 import android.os.Build
+import android.view.Display
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.annotation.VisibleForTesting
@@ -1572,9 +1574,24 @@ class PlaybackViewModel
                     }
                 updateCurrentPlayback {
                     when (type) {
-                        MediaType.VIDEO -> it?.copy(videoDecoder = decoderString)
-                        MediaType.AUDIO -> it?.copy(audioDecoder = decoderString)
-                        else -> throw IllegalArgumentException("Unsupported type: $type")
+                        MediaType.VIDEO -> {
+                            it?.copy(
+                                videoDecoder = decoderString,
+                                decodesDolbyVision =
+                                    codecInfo?.let { info ->
+                                        displaySupportsDolbyVision(context) &&
+                                            info.supportedTypes.any { type -> type.equals(MimeTypes.VIDEO_DOLBY_VISION, true) }
+                                    },
+                            )
+                        }
+
+                        MediaType.AUDIO -> {
+                            it?.copy(audioDecoder = decoderString)
+                        }
+
+                        else -> {
+                            throw IllegalArgumentException("Unsupported type: $type")
+                        }
                     }
                 }
             }
@@ -1595,7 +1612,7 @@ class PlaybackViewModel
             decoderCounters: DecoderCounters,
         ) {
             Timber.d("onVideoDisabled")
-            updateCurrentPlayback { it?.copy(videoDecoder = null) }
+            updateCurrentPlayback { it?.copy(videoDecoder = null, videoFormat = null, decodesDolbyVision = null) }
         }
 
         override fun onVideoInputFormatChanged(
@@ -1603,6 +1620,7 @@ class PlaybackViewModel
             format: Format,
             decoderReuseEvaluation: DecoderReuseEvaluation?,
         ) {
+            updateCurrentPlayback { it?.copy(videoFormat = format) }
             decoderReuseEvaluation?.let { decoder ->
                 if (decoder.result != DecoderReuseEvaluation.REUSE_RESULT_NO) {
                     Timber.d("onVideoInputFormatChanged: decoder=${decoder.decoderName}")
@@ -1626,6 +1644,7 @@ class PlaybackViewModel
             format: Format,
             decoderReuseEvaluation: DecoderReuseEvaluation?,
         ) {
+            updateCurrentPlayback { it?.copy(audioFormat = format) }
             decoderReuseEvaluation?.let { decoder ->
                 if (decoder.result != DecoderReuseEvaluation.REUSE_RESULT_NO) {
                     Timber.d("decoder: onAudioInputFormatChanged: decoder=${decoder.decoderName}")
@@ -1639,7 +1658,7 @@ class PlaybackViewModel
             decoderCounters: DecoderCounters,
         ) {
             Timber.d("decoder: onAudioDisabled")
-            updateCurrentPlayback { it?.copy(audioDecoder = null) }
+            updateCurrentPlayback { it?.copy(audioDecoder = null, audioFormat = null) }
         }
 
         private var subtitleDelaySaveJob: Job? = null
@@ -1760,3 +1779,14 @@ class PlaybackViewModel
             }
         }
     }
+
+/**
+ * Without this, ExoPlayer decodes Dolby Vision as plain HDR even if the decoder supports it
+ */
+private fun displaySupportsDolbyVision(context: Context): Boolean {
+    val display =
+        (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)
+
+    @Suppress("DEPRECATION")
+    return display?.hdrCapabilities?.supportedHdrTypes?.contains(Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION) == true
+}

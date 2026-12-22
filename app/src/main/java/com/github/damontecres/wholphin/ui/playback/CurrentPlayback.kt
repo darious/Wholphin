@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.playback
 
+import androidx.media3.common.Format
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.TrackIndex
 import com.github.damontecres.wholphin.preferences.PlayerBackend
@@ -26,6 +27,9 @@ data class CurrentPlayback(
     val mediaSourceInfo: MediaSourceInfo,
     val videoDecoder: String? = null,
     val audioDecoder: String? = null,
+    val videoFormat: Format? = null,
+    val audioFormat: Format? = null,
+    val decodesDolbyVision: Boolean? = null,
     val transcodeInfo: TranscodingInfo? = null,
     val subtitleDelay: Duration = Duration.ZERO,
     val audioIndex: Int = TrackIndex.UNSPECIFIED,

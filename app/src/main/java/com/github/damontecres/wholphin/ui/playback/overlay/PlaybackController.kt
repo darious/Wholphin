@@ -2,10 +2,13 @@ package com.github.damontecres.wholphin.ui.playback.overlay
 
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -47,6 +50,8 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
 import com.github.damontecres.wholphin.ui.formatTime
 import com.github.damontecres.wholphin.ui.playback.ControllerViewState
+import com.github.damontecres.wholphin.ui.playback.FormatBadge
+import com.github.damontecres.wholphin.ui.playback.MediaFormat
 import com.github.damontecres.wholphin.ui.playback.PlaybackDialogType
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 import kotlinx.coroutines.delay
@@ -81,6 +86,7 @@ fun PlaybackController(
     modifier: Modifier = Modifier,
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     playMethod: PlayMethod? = null,
+    formatBadges: List<FormatBadge> = emptyList(),
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -105,6 +111,7 @@ fun PlaybackController(
             currentSegment = currentSegment,
             modifier = Modifier,
             playMethod = playMethod,
+            formatBadges = formatBadges,
         )
         when (nextState) {
             OverlayViewState.CHAPTERS -> {
@@ -166,6 +173,7 @@ fun Controller(
     subtitle: String? = null,
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     playMethod: PlayMethod? = null,
+    formatBadges: List<FormatBadge> = emptyList(),
 ) {
     val seekBarFocused by seekBarInteractionSource.collectIsFocusedAsState()
     val verticalOffset by animateDpAsState(
@@ -189,16 +197,28 @@ fun Controller(
                     IntOffset(0, verticalOffset.roundToPx())
                 },
         ) {
-            title?.let {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Text(
-                    text = it,
+                    text = title.orEmpty(),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = titleTextSize,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
-                    modifier = Modifier.fillMaxWidth(.75f),
+                    modifier = Modifier.weight(1f),
                 )
+                // The seek preview slides over this area
+                AnimatedVisibility(
+                    visible = formatBadges.isNotEmpty() && !seekBarFocused,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    FormatBadges(formatBadges)
+                }
             }
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -296,6 +316,7 @@ fun ControllerPreview() {
                 subtitle = "Movie subtitle",
                 seekBarInteractionSource = remember { MutableInteractionSource() },
                 playMethod = PlayMethod.DIRECT_PLAY,
+                formatBadges = listOf(FormatBadge("4K"), FormatBadge(MediaFormat.DOLBY_VISION), FormatBadge(MediaFormat.HEVC)),
             )
         }
     }
