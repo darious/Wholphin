@@ -38,6 +38,7 @@ import com.github.damontecres.wholphin.services.UnsupportedHomeSettingsVersionEx
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.getRecentlyAddedTitle
 import com.github.damontecres.wholphin.services.viewOptionsForCollectionType
+import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.formatTypeName
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
@@ -466,6 +467,7 @@ class HomeSettingsViewModel
                         HomeRowConfig.ByParent(
                             parentId = parent.id,
                             recursive = false,
+                            sort = if (type == BaseItemKind.BOX_SET) SortAndDirection.COLLECTION_DEFAULT else null,
                         ),
                 )
             updateState {

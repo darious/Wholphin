@@ -11,6 +11,7 @@ import com.github.damontecres.wholphin.data.model.PlaylistItem
 import com.github.damontecres.wholphin.ui.DetailItemFields
 import com.github.damontecres.wholphin.ui.components.baseItemKinds
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
+import com.github.damontecres.wholphin.ui.data.orCollectionDefault
 import com.github.damontecres.wholphin.ui.gt
 import com.github.damontecres.wholphin.ui.indexOfFirstOrNull
 import com.github.damontecres.wholphin.ui.playback.playable
@@ -162,7 +163,7 @@ class PlaylistCreator
         suspend fun createFrom(
             item: BaseItemDto,
             startIndex: Int = 0,
-            sortAndDirection: SortAndDirection? = SortAndDirection.DEFAULT,
+            sortAndDirection: SortAndDirection? = if (item.type == BaseItemKind.BOX_SET) null else SortAndDirection.DEFAULT,
             shuffled: Boolean = false,
             recursive: Boolean = false,
             filter: GetItemsFilter = GetItemsFilter(),
@@ -179,6 +180,8 @@ class PlaylistCreator
                             sortAndDirection =
                                 if (shuffled) {
                                     SortAndDirection(ItemSortBy.RANDOM, SortOrder.ASCENDING)
+                                } else if (item.type == BaseItemKind.BOX_SET) {
+                                    sortAndDirection.orCollectionDefault()
                                 } else {
                                     sortAndDirection
                                 },
