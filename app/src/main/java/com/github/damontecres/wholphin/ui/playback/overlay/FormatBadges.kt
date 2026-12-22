@@ -3,14 +3,19 @@ package com.github.damontecres.wholphin.ui.playback.overlay
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +28,7 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
 import com.github.damontecres.wholphin.ui.playback.FormatBadge
 import com.github.damontecres.wholphin.ui.playback.MediaFormat
+import com.github.damontecres.wholphin.ui.playback.Speaker
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 
 /**
@@ -40,7 +46,9 @@ fun FormatBadges(
     ) {
         badges.forEach { badge ->
             val logo = badge.format?.let(::logoFor)
-            if (logo != null) {
+            if (badge.speakers.isNotEmpty()) {
+                SpeakerBadge(badge.label, badge.speakers)
+            } else if (logo != null) {
                 Icon(
                     painter = painterResource(logo.drawable),
                     contentDescription = badge.label,
@@ -76,6 +84,49 @@ private fun FormatTextBadge(
     )
 }
 
+/**
+ * A plan of the room with a dot for each speaker, a square for the subwoofer and the layout's name in the middle
+ */
+@Composable
+private fun SpeakerBadge(
+    text: String,
+    speakers: Set<Speaker>,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            modifier
+                .size(width = 38.dp, height = 24.dp)
+                .border(1.dp, badgeColor, RoundedCornerShape(3.dp))
+                .drawBehind {
+                    val inset = 4.5.dp.toPx()
+                    val radius = 1.75.dp.toPx()
+                    speakers.forEach {
+                        val center =
+                            Offset(
+                                inset + it.x * (size.width - 2 * inset),
+                                inset + it.y * (size.height - 2 * inset),
+                            )
+                        if (it == Speaker.SUBWOOFER) {
+                            drawRect(badgeColor, center - Offset(radius, radius), Size(radius * 2, radius * 2))
+                        } else {
+                            drawCircle(badgeColor, radius, center)
+                        }
+                    }
+                },
+    ) {
+        Text(
+            text = text,
+            color = badgeColor,
+            fontSize = 10.sp,
+            lineHeight = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+    }
+}
+
 private class FormatLogo(
     @param:DrawableRes val drawable: Int,
     val height: Dp,
@@ -87,6 +138,13 @@ private class FormatLogo(
  */
 private fun logoFor(format: MediaFormat): FormatLogo? =
     when (format) {
+        MediaFormat.ULTRA_HD -> FormatLogo(R.drawable.logo_ultra_hd, 22.dp, 1.75f)
+        MediaFormat.FULL_HD -> FormatLogo(R.drawable.logo_full_hd, 22.dp, 1.75f)
+        MediaFormat.HD -> FormatLogo(R.drawable.logo_hd, 14.dp, 2.1f)
+        MediaFormat.HDR10 -> FormatLogo(R.drawable.logo_hdr10, 20.dp, 2.8f)
+        MediaFormat.HDR10_PLUS -> FormatLogo(R.drawable.logo_hdr10_plus, 23.dp, 2.8f)
+        MediaFormat.HEVC -> FormatLogo(R.drawable.logo_hevc, 22.dp, 2.32f)
+        MediaFormat.H264 -> FormatLogo(R.drawable.logo_h264, 22.dp, 2.48f)
         MediaFormat.DOLBY_VISION -> FormatLogo(R.drawable.logo_dolby_vision, 14.dp, 6.74f)
         MediaFormat.DOLBY_ATMOS -> FormatLogo(R.drawable.logo_dolby_atmos, 14.dp, 7.08f)
         MediaFormat.DOLBY_TRUEHD -> FormatLogo(R.drawable.logo_dolby_truehd, 20.dp, 4.09f)
@@ -106,6 +164,6 @@ private val badgeColor = Color.White.copy(alpha = .9f)
 @Composable
 private fun FormatBadgesPreview() {
     WholphinTheme {
-        FormatBadges(listOf(FormatBadge("4K")) + MediaFormat.entries.take(6).map { FormatBadge(it) })
+        FormatBadges(listOf(FormatBadge("576p")) + MediaFormat.entries.take(6).map { FormatBadge(it) })
     }
 }

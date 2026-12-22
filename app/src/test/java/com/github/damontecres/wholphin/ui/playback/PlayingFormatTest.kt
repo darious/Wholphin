@@ -186,7 +186,30 @@ class PlayingFormatTest {
     }
 
     @Test
-    fun `Stereo is capitalised`() {
-        assertEquals(listOf("MP3", "Stereo"), playback(audio("mp3", layout = "stereo")).labels())
+    fun `Speaker layouts`() {
+        fun speakers(layout: String) = PlayingFormat.badges(playback(audio("aac", layout = layout))).last()
+        assertEquals("2.0", speakers("stereo").label)
+        assertEquals(setOf(Speaker.FRONT_LEFT, Speaker.FRONT_RIGHT), speakers("stereo").speakers)
+        assertEquals("1.0", speakers("mono").label)
+        assertEquals(setOf(Speaker.FRONT_CENTER), speakers("mono").speakers)
+        assertEquals("5.1", speakers("5.1(side)").label)
+        listOf("3.0" to 3, "4.0" to 4, "5.0" to 5, "5.1" to 6, "6.1" to 7, "7.1" to 8).forEach { (layout, count) ->
+            assertEquals(layout, count, speakers(layout).speakers.size)
+        }
+        assertEquals(emptySet<Speaker>(), speakers("hexadecagonal").speakers)
+    }
+
+    @Test
+    fun `Resolutions with a logo`() {
+        fun format(
+            width: Int,
+            height: Int,
+        ) = playback(video(VideoRangeType.SDR)).copy(videoFormat = format(MimeTypes.VIDEO_H265, width = width, height = height)).let {
+            PlayingFormat.badges(it).first().format
+        }
+        assertEquals(MediaFormat.ULTRA_HD, format(3840, 1600))
+        assertEquals(MediaFormat.FULL_HD, format(1920, 800))
+        assertEquals(MediaFormat.HD, format(1280, 720))
+        assertEquals(null, format(720, 576))
     }
 }
