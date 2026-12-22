@@ -380,7 +380,10 @@ class StreamChoiceService
                                     // Has preferred subtitle lang, but no preferred audio lang, so show subtitle if subtitle lang is different from actual audio
                                     (audioLanguage.isNullOrBlank() && subtitleLanguage != audioStreamLang)
                                 ) {
-                                    candidates.firstOrNull { it.language == subtitleLanguage }
+                                    // Forced subtitles only cover some of the dialogue
+                                    candidates.firstOrNull { !it.isForced && it.language == subtitleLanguage }
+                                        ?: candidates.firstOrNull { it.language == subtitleLanguage }
+                                        ?: candidates.firstOrNull { !it.isForced && it.language.isUnknown }
                                         ?: candidates.firstOrNull { it.language.isUnknown }
                                 } else {
                                     // Otherwise, show forced subtitles in preferred lang

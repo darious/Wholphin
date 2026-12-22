@@ -34,9 +34,13 @@ data class CurrentPlayback(
     val subtitleDelay: Duration = Duration.ZERO,
     val audioIndex: Int = TrackIndex.UNSPECIFIED,
     val subtitleIndex: Int = TrackIndex.UNSPECIFIED,
+    /**
+     * The actual track if [subtitleIndex] is [TrackIndex.ONLY_FORCED], otherwise the same
+     */
+    val playingSubtitleIndex: Int = subtitleIndex,
 ) {
     val audioIndexEnabled = audioIndex >= 0
-    val subtitleIndexEnabled = subtitleIndex >= 0
+    val subtitleIndexEnabled = playingSubtitleIndex >= 0
 
     val itemId: UUID get() = item.id
     val sourceId: UUID? = mediaSourceInfo.id?.toUUIDOrNull()

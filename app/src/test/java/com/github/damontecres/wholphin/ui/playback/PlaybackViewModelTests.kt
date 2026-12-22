@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.ui.playback
 
 import android.content.Context
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import com.github.damontecres.wholphin.data.ItemPlaybackDao
 import com.github.damontecres.wholphin.data.ItemPlaybackRepository
@@ -13,6 +14,7 @@ import com.github.damontecres.wholphin.data.model.Playlist
 import com.github.damontecres.wholphin.data.model.PlaylistItem
 import com.github.damontecres.wholphin.data.model.SeriesTrackChoiceType
 import com.github.damontecres.wholphin.data.model.ServerUserConfig
+import com.github.damontecres.wholphin.data.model.TrackIndex
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.PlaybackPreferences
 import com.github.damontecres.wholphin.preferences.ShowNextUpWhen
@@ -35,6 +37,7 @@ import com.github.damontecres.wholphin.services.StreamChoiceResult
 import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.test.TestTracks
+import com.github.damontecres.wholphin.test.item
 import com.github.damontecres.wholphin.test.movie
 import com.github.damontecres.wholphin.test.playlist
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -51,12 +54,14 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import io.mockk.verifyOrder
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.exception.TimeoutException
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.mediaSegmentApi
@@ -68,6 +73,7 @@ import org.jellyfin.sdk.api.operations.VideoApi
 import org.jellyfin.sdk.model.DeviceInfo
 import org.jellyfin.sdk.model.UUID
 import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 import org.jellyfin.sdk.model.api.MediaSegmentDtoQueryResult
 import org.jellyfin.sdk.model.api.MediaSegmentType
@@ -912,5 +918,114 @@ class PlaybackViewModelTests {
             } finally {
                 viewModel.segmentJob?.cancel()
             }
+        }
+
+    private fun playbackException(errorCode: Int) = PlaybackException("test", null, errorCode)
+
+    @Test
+    fun `Losing the connection resumes direct play`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            coEvery { mockLibraryApi.getItem(movie.id) } returns successResponse(movie)
+            val viewModel = createViewModel(Destination.Playback(movie.id, 0L))
+
+            repeat(ConnectionRetries.MAX_RETRIES) {
+                viewModel.onPlayerError(playbackException(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
+                testScheduler.advanceUntilIdle()
+            }
+
+            coVerify(exactly = 1) { mockMediaInfoApi.getPostedPlaybackInfo(any(), any()) }
+            verify(exactly = 1 + ConnectionRetries.MAX_RETRIES) { mockPlayer.prepare() }
+
+            // Eventually gives up
+            viewModel.onPlayerError(playbackException(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
+            testScheduler.advanceUntilIdle()
+            coVerify(exactly = 2) { mockMediaInfoApi.getPostedPlaybackInfo(any(), any()) }
+        }
+
+    @Test
+    fun `A decoding error falls back to transcoding`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            coEvery { mockLibraryApi.getItem(movie.id) } returns successResponse(movie)
+            val viewModel = createViewModel(Destination.Playback(movie.id, 0L))
+
+            viewModel.onPlayerError(playbackException(PlaybackException.ERROR_CODE_DECODING_FAILED))
+            testScheduler.advanceUntilIdle()
+
+            coVerify(exactly = 1) { mockMediaInfoApi.getPostedPlaybackInfo(any(), match { it.enableDirectPlay == false }) }
+        }
+
+    @Test
+    fun `Failing to start shows an error`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            coEvery { mockLibraryApi.getItem(movie.id) } throws TimeoutException("test")
+
+            val viewModel = createViewModel(Destination.Playback(movie.id, 0L))
+
+            Assert.assertTrue(viewModel.state.value.loading is LoadingState.Error)
+        }
+
+    @Test
+    fun `Failing to get intros plays without them`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = true }
+            coEvery { mockLibraryApi.getItem(movie.id) } returns successResponse(movie)
+            coEvery { mockLibraryApi.getIntros(any(), any()) } throws TimeoutException("test")
+
+            createViewModel(Destination.Playback(movie.id, 0L))
+
+            verify(exactly = 1) { mockPlayer.setMediaItem(match { it.mediaId == movie.id.toString() }, any<Long>()) }
+        }
+
+    @Test
+    fun `Leaving while loading does not start playback`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            val response = CompletableDeferred<Unit>()
+            coEvery { mockLibraryApi.getItem(movie.id) } coAnswers {
+                response.await()
+                successResponse(movie)
+            }
+            val viewModel = create(Destination.Playback(movie.id, 0L))
+            testScheduler.advanceUntilIdle()
+
+            viewModel.release()
+            response.complete(Unit)
+            testScheduler.advanceUntilIdle()
+
+            coVerify(exactly = 0) { mockPlayerFactory.createVideoPlayer(any(), any()) }
+        }
+
+    @Test
+    fun `Playing a series queues each episode once`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            val series = item(BaseItemKind.SERIES)
+            coEvery { mockLibraryApi.getItem(series.id) } returns successResponse(series)
+            coEvery {
+                mockPlaylistCreator.createFrom(any(), any(), any(), any(), any(), any())
+            } returns PlaylistCreationResult.Success(playlistItems)
+
+            val viewModel = createViewModel(Destination.Playback(series.id, 0L))
+
+            Assert.assertEquals(playlistItems.items, viewModel.state.value.playlist.items)
+        }
+
+    @Test
+    fun `Only forced subtitles are shown when chosen during playback`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            coEvery { mockLibraryApi.getItem(movie.id) } returns successResponse(movie)
+            val viewModel = createViewModel(Destination.Playback(movie.id, 0L))
+            coEvery {
+                mockStreamChoiceService.resolveSubtitleIndex(any(), any(), any(), TrackIndex.ONLY_FORCED, any())
+            } returns 2
+
+            viewModel.changeSubtitleStream(TrackIndex.ONLY_FORCED).join()
+
+            val playback = viewModel.state.value.currentPlayback!!
+            Assert.assertTrue(playback.subtitleIndexEnabled)
         }
 }
