@@ -92,6 +92,45 @@ data class FormatBadge(
 object PlayingFormat {
     fun badges(playback: CurrentPlayback): List<FormatBadge> = videoBadges(playback) + audioBadges(playback)
 
+    /**
+     * Describes a video stream in a file, whether or not this device can play it as it is
+     *
+     * @param range the name of its HDR format from [StreamFormatting.formatVideoRange]
+     */
+    fun sourceVideoBadges(
+        stream: MediaStream,
+        range: String?,
+    ): List<FormatBadge> {
+        val width = stream.width
+        val height = stream.height
+        val resolution =
+            if (width != null && height != null) StreamFormatting.resolutionString(width, height, stream.isInterlaced) else null
+        val rangeFormat =
+            when (stream.videoRangeType) {
+                VideoRangeType.HDR10 -> MediaFormat.HDR10
+                VideoRangeType.HDR10_PLUS -> MediaFormat.HDR10_PLUS
+                VideoRangeType.HLG -> MediaFormat.HLG
+                VideoRangeType.DOVI_INVALID -> null
+                else -> MediaFormat.DOLBY_VISION
+            }
+        return listOfNotNull(
+            resolution?.let { FormatBadge(it, resolutionFormatOf(it)) },
+            range?.let { FormatBadge(it, rangeFormat) },
+            stream.codec?.let { FormatBadge(it.uppercase(), videoCodecOf(it)) },
+        )
+    }
+
+    /**
+     * Describes an audio stream in a file, whether or not this device can play it as it is
+     */
+    fun sourceAudioBadges(stream: MediaStream): List<FormatBadge> {
+        val format = withProfile(audioCodecOf(stream.codec), stream.profile)
+        return listOfNotNull(
+            format?.let { FormatBadge(it) } ?: stream.codec?.let { FormatBadge(it.uppercase()) },
+            channelsOf(stream)?.let { FormatBadge(it, speakers = speakersOf(it)) },
+        )
+    }
+
     private fun videoBadges(playback: CurrentPlayback): List<FormatBadge> {
         val stream = playback.mediaSourceInfo.mediaStreams?.firstOrNull { it.type == MediaStreamType.VIDEO }
         val format = playback.videoFormat
