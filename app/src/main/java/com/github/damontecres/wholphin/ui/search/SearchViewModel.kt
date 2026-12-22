@@ -395,6 +395,10 @@ class SearchViewModel
             }
         }
 
+        fun onReturnFrom(itemId: UUID) {
+            viewModelScope.launchIO { refreshItem(itemId) }
+        }
+
         private suspend fun refreshItem(itemId: UUID) {
             try {
                 val position = position.value

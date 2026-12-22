@@ -75,6 +75,7 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.onMain
 import com.github.damontecres.wholphin.ui.titleStringRes
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import com.github.damontecres.wholphin.ui.util.rememberOpenedItem
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -157,12 +158,14 @@ fun SearchPage(
     LaunchedEffect(Unit) {
         focusRequesters.getOrNull(position.row)?.tryRequestFocus()
     }
+    val onOpenItem = rememberOpenedItem(viewModel::onReturnFrom)
     val onClickItem = { _: Int, item: BaseItem ->
         Timber.v("Clicked %s, type=%s", item.id, item.type)
         if (item.type == BaseItemKind.TV_PROGRAM || item.type == BaseItemKind.PROGRAM || item.type == BaseItemKind.LIVE_TV_PROGRAM) {
             viewModel.fetchProgramForDialog(item.id)
             showProgramDialog = true
         } else {
+            onOpenItem.invoke(item.id)
             viewModel.navigationManager.navigateTo(item.destination())
         }
     }
@@ -171,6 +174,7 @@ fun SearchPage(
         contextMenu.showContextMenu(index, item)
     }
     val onPlayItem = { _: Int, item: BaseItem ->
+        onOpenItem.invoke(item.id)
         viewModel.navigationManager.navigateTo(Destination.Playback(item))
     }
 

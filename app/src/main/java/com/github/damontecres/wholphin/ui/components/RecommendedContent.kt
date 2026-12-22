@@ -39,6 +39,7 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.rememberPosition
 import com.github.damontecres.wholphin.ui.toBaseItems
 import com.github.damontecres.wholphin.ui.util.ResStringProvider
+import com.github.damontecres.wholphin.ui.util.rememberOpenedItem
 import com.github.damontecres.wholphin.util.ApiRequestPager
 import com.github.damontecres.wholphin.util.GetItemsRequestHandler
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
@@ -57,6 +58,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.exception.ApiClientException
+import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import timber.log.Timber
@@ -227,14 +230,29 @@ class RecommendedViewModel
             }
         }
 
-        fun refreshItem(
-            position: RowColumn,
-            itemId: UUID,
-        ) {
+        /**
+         * Fetch the item again and update every row it is in
+         */
+        fun refreshItem(itemId: UUID) {
             viewModelScope.launchIO {
-                val row = state.value.rows.getOrNull(position.row)
-                if (row is HomeRowLoadingState.Success) {
-                    (row.items as? ApiRequestPager<*>)?.refreshItem(position.column, itemId)
+                val item =
+                    try {
+                        BaseItem(api.libraryApi.getItem(itemId).content, true)
+                    } catch (ex: ApiClientException) {
+                        Timber.w(ex, "Error refreshing item %s", itemId)
+                        return@launchIO
+                    }
+                _state.update { state ->
+                    state.copy(
+                        rows =
+                            state.rows.map { row ->
+                                if (row is HomeRowLoadingState.Success && row.items.any { it?.id == itemId }) {
+                                    row.copy(items = row.items.map { if (it?.id == itemId) item else it })
+                                } else {
+                                    row
+                                }
+                            },
+                    )
                 }
             }
         }
@@ -246,7 +264,7 @@ class RecommendedViewModel
         ) {
             viewModelScope.launchIO {
                 favoriteWatchManager.setWatched(itemId, watched)
-                refreshItem(position, itemId)
+                refreshItem(itemId)
             }
         }
 
@@ -257,7 +275,7 @@ class RecommendedViewModel
         ) {
             viewModelScope.launchIO {
                 favoriteWatchManager.setFavorite(itemId, watched)
-                refreshItem(position, itemId)
+                refreshItem(itemId)
             }
         }
 
@@ -356,6 +374,7 @@ fun RecommendedContent(
         viewModel.init()
     }
     val state by viewModel.state.collectAsState()
+    val onOpenItem = rememberOpenedItem(viewModel::refreshItem)
 
     when (val st = state.loading) {
         is LoadingState.Error -> {
@@ -400,6 +419,7 @@ fun RecommendedContent(
                 homeRows = state.rows,
                 position = position,
                 onClickItem = { _, item ->
+                    onOpenItem.invoke(item.id)
                     viewModel.navigationManager.navigateTo(item.destination())
                 },
                 onLongClickItem = { position, item ->
@@ -417,6 +437,7 @@ fun RecommendedContent(
                         )
                 },
                 onClickPlay = { _, item ->
+                    onOpenItem.invoke(item.id)
                     viewModel.navigationManager.navigateTo(Destination.Playback(item))
                 },
                 onFocusPosition = {

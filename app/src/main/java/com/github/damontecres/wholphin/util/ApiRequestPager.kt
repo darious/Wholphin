@@ -10,6 +10,7 @@ import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.Response
+import org.jellyfin.sdk.api.client.exception.ApiClientException
 import org.jellyfin.sdk.api.client.extensions.artistApi
 import org.jellyfin.sdk.api.client.extensions.genreApi
 import org.jellyfin.sdk.api.client.extensions.libraryApi
@@ -66,6 +67,26 @@ class ApiRequestPager<T>(
         val data = mutableListOf<BaseItem>()
         result.items.forEach { data.add(BaseItem(it, useSeriesForPrimary)) }
         return QueryResult(data, result.totalRecordCount)
+    }
+
+    /**
+     * Refresh the item with the given ID if it has been fetched already
+     *
+     * Any errors are only logged since the existing data is kept
+     */
+    suspend fun refreshItem(itemId: UUID) {
+        val position =
+            cachedPages.asMap().firstNotNullOfOrNull { (pageNumber, page) ->
+                page
+                    .indexOfFirst { it.id == itemId }
+                    .takeIf { it >= 0 }
+                    ?.let { pageNumber * pageSize + it }
+            } ?: return
+        try {
+            refreshItem(position, itemId)
+        } catch (ex: ApiClientException) {
+            Timber.w(ex, "Error refreshing item %s", itemId)
+        }
     }
 
     suspend fun refreshItem(

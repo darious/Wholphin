@@ -49,6 +49,7 @@ import com.github.damontecres.wholphin.ui.playback.scale
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.ui.util.StringProvider
 import com.github.damontecres.wholphin.ui.util.StringStringProvider
+import com.github.damontecres.wholphin.ui.util.rememberOpenedItem
 import com.github.damontecres.wholphin.util.ApiRequestPager
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
@@ -160,6 +161,12 @@ class HomeRowGridViewModel
             }
         }
 
+        fun refreshItem(itemId: UUID) {
+            viewModelScope.launchIO {
+                ((state.value.loading as? HomeRowLoadingState.Success)?.items as? ApiRequestPager<*>)?.refreshItem(itemId)
+            }
+        }
+
         override fun setWatched(
             position: Int,
             itemId: UUID,
@@ -234,6 +241,7 @@ fun HomeRowGrid(
 ) {
     val state by viewModel.state.collectAsState()
     val contextMenu = rememberContextMenu(preferences, viewModel)
+    val onOpenItem = rememberOpenedItem(viewModel::refreshItem)
     val gridFocusRequester = remember { FocusRequester() }
     val viewOptions = destination.config.viewOptions
 
@@ -279,6 +287,7 @@ fun HomeRowGrid(
                         val onClickItem =
                             remember {
                                 { index: Int, item: BaseItem ->
+                                    onOpenItem.invoke(item.id)
                                     viewModel.navigateTo(item.destination(index))
                                 }
                             }

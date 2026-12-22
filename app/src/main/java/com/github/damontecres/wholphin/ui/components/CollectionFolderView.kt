@@ -711,6 +711,14 @@ class CollectionFolderViewModel
 
         fun onResumePage() {
             viewModelScope.launchIO {
+                // The item may have been watched, etc, if returning from its page
+                (state.value.items.successValue as? ApiRequestPager<*>)?.let { pager ->
+                    if (position in pager.indices) {
+                        pager[position]?.let { pager.refreshItem(it.id) }
+                    }
+                }
+            }
+            viewModelScope.launchIO {
                 state.value.item.successValue?.let {
                     Timber.v("onResumePage: %s", state.value.items::class)
                     if (it.type == BaseItemKind.BOX_SET && state.value.items !is DataLoadingState.Error) {
