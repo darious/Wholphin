@@ -32,7 +32,7 @@ fun TitleOrLogo(
     showLogo: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    var imageError by remember { mutableStateOf(false) }
+    var imageError by remember(logoImageUrl) { mutableStateOf(false) }
     Box(
         modifier = modifier.heightIn(max = HeaderUtils.logoHeight),
     ) {
@@ -115,7 +115,7 @@ fun SimpleTitleOrLogo(
     modifier: Modifier = Modifier,
 ) {
     val logoImageUrl = rememberLogoUrl(item)
-    var imageError by remember { mutableStateOf(false) }
+    var imageError by remember(logoImageUrl) { mutableStateOf(false) }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier,

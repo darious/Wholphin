@@ -56,8 +56,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -66,6 +68,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
@@ -414,10 +417,16 @@ class SeriesViewModel
             return EpisodeList.Success(seasonId, pager, initialIndex)
         }
 
+        private var loadEpisodesJob: Job? = null
+
         fun loadEpisodes(
             seasonId: UUID,
             seasonNum: Int?,
         ) {
+            // Otherwise a slower response for the previous season could replace this one's
+            loadEpisodesJob?.cancel()
+            val job = SupervisorJob(viewModelScope.coroutineContext.job)
+            loadEpisodesJob = job
             val currentEpisodes = (state.value.episodes as? EpisodeList.Success)
             if (currentEpisodes == null || currentEpisodes.seasonId != seasonId) {
                 _state.update {
@@ -428,18 +437,22 @@ class SeriesViewModel
                     )
                 }
             }
-            viewModelScope.launchIO(ExceptionHandler(true)) {
+            viewModelScope.launchIO(ExceptionHandler(true) + job) {
                 val episodes =
                     try {
                         loadEpisodesInternal(seasonId, seasonNum, null, null)
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         Timber.e(e, "Error loading episodes for $seriesId for season $seasonId")
                         EpisodeList.Error(e)
                     }
+                ensureActive()
                 _state.update { it.copy(episodes = episodes) }
             }
-            viewModelScope.launchIO {
+            viewModelScope.launchIO(ExceptionHandler() + job) {
                 val extras = extrasService.getExtras(seasonId)
+                ensureActive()
                 _state.update { it.copy(extras = extras) }
             }
         }
@@ -450,8 +463,10 @@ class SeriesViewModel
             listIndex: Int?,
         ) = viewModelScope.launch(WholphinDispatchers.IO + ExceptionHandler()) {
             favoriteWatchManager.setWatched(itemId, played)
-            listIndex?.let {
+            if (listIndex != null) {
                 refreshEpisode(itemId, listIndex)
+            } else {
+                updateSeries()
             }
         }
 
@@ -490,14 +505,6 @@ class SeriesViewModel
             } else {
                 updateSeries()
             }
-        }
-
-        fun setSeasonWatched(
-            seasonId: UUID,
-            played: Boolean,
-        ) = viewModelScope.launch(WholphinDispatchers.IO + ExceptionHandler()) {
-            setWatched(seasonId, played, null)
-            updateSeries()
         }
 
         fun setWatchedSeries(played: Boolean) =

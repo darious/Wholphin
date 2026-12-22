@@ -86,6 +86,9 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -376,13 +379,29 @@ class CollectionFolderViewModel
             loadResults(true, sortAndDirection, recursive, filter, useSeriesForPrimary)
         }
 
+        private var loadResultsJob: Job? = null
+
         private fun loadResults(
             resetState: Boolean,
             sortAndDirection: SortAndDirection,
             recursive: Boolean,
             filter: GetItemsFilter,
             useSeriesForPrimary: Boolean,
-        ) = viewModelScope.launch(WholphinDispatchers.IO) {
+        ): Job {
+            // Otherwise a slower response for the previous sort or filter could replace this one's
+            loadResultsJob?.cancel()
+            return viewModelScope
+                .launch(WholphinDispatchers.IO) {
+                    fetchResults(sortAndDirection, recursive, filter, useSeriesForPrimary)
+                }.also { loadResultsJob = it }
+        }
+
+        private suspend fun fetchResults(
+            sortAndDirection: SortAndDirection,
+            recursive: Boolean,
+            filter: GetItemsFilter,
+            useSeriesForPrimary: Boolean,
+        ) {
             _state.update {
                 it.copy(
                     items = DataLoadingState.Loading,
@@ -395,12 +414,15 @@ class CollectionFolderViewModel
                 val newPager =
                     createPager(sortAndDirection, recursive, filter, useSeriesForPrimary).init()
                 if (newPager.isNotEmpty()) newPager.getBlocking(0)
+                currentCoroutineContext().ensureActive()
                 _state.update {
                     it.copy(
                         items = DataLoadingState.Success(newPager),
                         backgroundLoading = LoadingState.Success,
                     )
                 }
+            } catch (ex: CancellationException) {
+                throw ex
             } catch (ex: Exception) {
                 Timber.e(
                     ex,

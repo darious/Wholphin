@@ -41,6 +41,9 @@ import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +51,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.artistApi
@@ -92,6 +96,9 @@ class SearchViewModel
 
         private var currentQuery: String? = null
         private var combinedMode = false
+
+        // Parent of all of the requests for the current query
+        private var searchJob: Job = SupervisorJob()
 
         private val _programDialogState = MutableStateFlow(ProgramDialogState())
         val programDialogState: StateFlow<ProgramDialogState> = _programDialogState
@@ -188,6 +195,9 @@ class SearchViewModel
             }
             currentQuery = query
             combinedMode = combined
+            // Otherwise a slower response for a previous query could replace this one's
+            searchJob.cancel()
+            searchJob = SupervisorJob(viewModelScope.coroutineContext.job)
             if (query.isNotNullOrBlank()) {
                 _state.update {
                     it.copy(
@@ -227,7 +237,7 @@ class SearchViewModel
             query: String,
             type: BaseItemKind,
         ) {
-            viewModelScope.launchIO {
+            viewModelScope.launchIO(ExceptionHandler() + searchJob) {
                 try {
                     val items: List<BaseItem> =
                         when (type) {
@@ -281,6 +291,7 @@ class SearchViewModel
                             compareBy<BaseItem> { SearchRelevance.score(it, query) },
                         )
                     Timber.v("Search finished for %s, %s results", type, sorted.size)
+                    ensureActive()
                     _state.value.results[type] = SearchResult.Success(sorted)
                 } catch (ex: CancellationException) {
                     throw ex
@@ -292,7 +303,7 @@ class SearchViewModel
         }
 
         private fun searchCombined(query: String) {
-            viewModelScope.launch(ExceptionHandler() + WholphinDispatchers.IO) {
+            viewModelScope.launchIO(ExceptionHandler() + searchJob) {
                 try {
                     Timber.v("Starting searchCombined")
                     val request =
@@ -314,7 +325,10 @@ class SearchViewModel
                             compareBy<BaseItem> { SearchRelevance.score(it, query) },
                         )
                     Timber.v("searchCombined complete %s results", sorted.size)
+                    ensureActive()
                     _state.update { it.copy(combinedResults = SearchResult.Success(sorted)) }
+                } catch (ex: CancellationException) {
+                    throw ex
                 } catch (ex: Exception) {
                     Timber.e(ex, "Exception in combined search")
                     _state.update { it.copy(combinedResults = SearchResult.Error(ex)) }
@@ -343,7 +357,7 @@ class SearchViewModel
         }
 
         private fun searchSeerr(query: String) {
-            viewModelScope.launchIO {
+            viewModelScope.launchIO(ExceptionHandler() + searchJob) {
                 if (seerrActive.first() && state.value.discoverEnabled) {
                     _state.update { it.copy(seerrResults = SearchResult.Searching) }
                     val results =
@@ -351,6 +365,7 @@ class SearchViewModel
                             .search(query)
                             .map { seerrService.createDiscoverItem(it) }
                             .filter { it.type == SeerrItemType.MOVIE || it.type == SeerrItemType.TV }
+                    ensureActive()
                     _state.update { it.copy(seerrResults = SearchResult.SuccessSeerr(results)) }
                 }
             }
@@ -383,11 +398,12 @@ class SearchViewModel
         private suspend fun refreshItem(itemId: UUID) {
             try {
                 val position = position.value
+                val type = state.value.includedSearchableTypes.getOrNull(position.row - RESULTS_START)
                 val searchResult =
                     if (combinedMode) {
                         state.value.combinedResults
                     } else {
-                        state.value.includedSearchableTypes.getOrNull(position.row)?.let {
+                        type?.let {
                             state.value.results[it]
                         }
                     } ?: return
@@ -415,7 +431,7 @@ class SearchViewModel
                             )
                         }
                     } else {
-                        state.value.includedSearchableTypes.getOrNull(position.row)?.let { type ->
+                        type?.let {
                             state.value.results[type] = newList
                         }
                     }
