@@ -19,6 +19,10 @@ import org.jellyfin.sdk.model.api.VideoRangeType
 enum class MediaFormat(
     val label: String,
 ) {
+    ULTRA_HD("4K"),
+    FULL_HD("1080p"),
+    HD("720p"),
+
     DOLBY_VISION("Dolby Vision"),
     HDR10_PLUS("HDR10+"),
     HDR10("HDR10"),
@@ -52,11 +56,30 @@ enum class MediaFormat(
 }
 
 /**
- * One badge: either a known [format] or just text, such as the resolution
+ * Where a speaker is in the room, as fractions of its width and depth
+ */
+enum class Speaker(
+    val x: Float,
+    val y: Float,
+) {
+    FRONT_LEFT(0f, 0f),
+    FRONT_CENTER(.5f, 0f),
+    FRONT_RIGHT(1f, 0f),
+    SIDE_LEFT(0f, .5f),
+    SIDE_RIGHT(1f, .5f),
+    BACK_LEFT(0f, 1f),
+    BACK_CENTER(.5f, 1f),
+    BACK_RIGHT(1f, 1f),
+    SUBWOOFER(.25f, 0f),
+}
+
+/**
+ * One badge: a known [format], a [speakers] layout or just text
  */
 data class FormatBadge(
     val label: String,
     val format: MediaFormat? = null,
+    val speakers: Set<Speaker> = emptySet(),
 ) {
     constructor(format: MediaFormat) : this(format.label, format)
 }
@@ -88,7 +111,7 @@ object PlayingFormat {
                 ?: videoCodecOf(if (direct) stream?.codec else playback.transcodeInfo?.videoCodec)
         val range = videoRange(format, stream?.videoRangeType?.takeIf { direct }, playback.decodesDolbyVision)
         return listOfNotNull(
-            resolution?.let { FormatBadge(it) },
+            resolution?.let { FormatBadge(it, resolutionFormatOf(it)) },
             range?.let { FormatBadge(it) },
             codec?.let { FormatBadge(it) },
         )
@@ -111,9 +134,43 @@ object PlayingFormat {
         val channels = source?.let { channelsOf(it) } ?: format?.channelCount?.let { channelsOf(it) }
         return listOfNotNull(
             codec?.let { FormatBadge(it) },
-            channels?.takeIf { codec != null }?.let { FormatBadge(it) },
+            channels?.takeIf { codec != null }?.let { FormatBadge(it, speakers = speakersOf(it)) },
         )
     }
+
+    private fun resolutionFormatOf(resolution: String): MediaFormat? =
+        when (resolution) {
+            "4K" -> MediaFormat.ULTRA_HD
+            "1080p", "1080i" -> MediaFormat.FULL_HD
+            "720p", "720i" -> MediaFormat.HD
+            else -> null
+        }
+
+    /**
+     * The speakers in a layout such as 5.1, or empty if it isn't a common one
+     */
+    internal fun speakersOf(layout: String): Set<Speaker> {
+        val main =
+            when (layout.substringBefore('.')) {
+                "1" -> setOf(Speaker.FRONT_CENTER)
+                "2" -> stereo
+                "3" -> stereo + Speaker.FRONT_CENTER
+                "4" -> stereo + Speaker.FRONT_CENTER + Speaker.BACK_CENTER
+                "5" -> stereo + Speaker.FRONT_CENTER + back
+                "6" -> stereo + Speaker.FRONT_CENTER + side + Speaker.BACK_CENTER
+                "7" -> stereo + Speaker.FRONT_CENTER + side + back
+                else -> return emptySet()
+            }
+        return when (layout.substringAfter('.', "")) {
+            "0" -> main
+            "1" -> main + Speaker.SUBWOOFER
+            else -> emptySet()
+        }
+    }
+
+    private val stereo = setOf(Speaker.FRONT_LEFT, Speaker.FRONT_RIGHT)
+    private val side = setOf(Speaker.SIDE_LEFT, Speaker.SIDE_RIGHT)
+    private val back = setOf(Speaker.BACK_LEFT, Speaker.BACK_RIGHT)
 
     internal fun videoRange(
         format: Format?,
@@ -293,13 +350,15 @@ object PlayingFormat {
     private fun channelsOf(stream: MediaStream): String? =
         when (val layout = stream.channelLayout?.substringBefore('(')?.trim()) {
             null, "" -> stream.channels?.let { channelsOf(it) }
+            "mono" -> "1.0"
+            "stereo" -> "2.0"
             else -> layout.replaceFirstChar { it.uppercase() }
         }
 
     private fun channelsOf(count: Int): String? =
         when (count) {
-            1 -> "Mono"
-            2 -> "Stereo"
+            1 -> "1.0"
+            2 -> "2.0"
             6 -> "5.1"
             7 -> "6.1"
             8 -> "7.1"
