@@ -19,6 +19,7 @@ import coil3.request.crossfade
 import coil3.util.DebugLogger
 import com.github.damontecres.wholphin.preferences.AppPreference
 import com.github.damontecres.wholphin.preferences.AppPreferences
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import timber.log.Timber
 import kotlin.time.ExperimentalTime
@@ -56,20 +57,22 @@ fun CoilConfig(
 ) {
     val client =
         remember(okHttpClient, debugLogging) {
-            if (debugLogging) {
-                okHttpClient
-                    .newBuilder()
-                    .addInterceptor {
-                        val start = System.currentTimeMillis()
-                        val req = it.request()
-                        val res = it.proceed(req)
-                        val time = System.currentTimeMillis() - start
-                        Timber.v("${time}ms - ${req.url}")
-                        res
-                    }.build()
-            } else {
-                okHttpClient
-            }
+            okHttpClient
+                .newBuilder()
+                // Requests per server are limited, so don't let images hold up API calls or video
+                .dispatcher(Dispatcher())
+                .apply {
+                    if (debugLogging) {
+                        addInterceptor {
+                            val start = System.currentTimeMillis()
+                            val req = it.request()
+                            val res = it.proceed(req)
+                            val time = System.currentTimeMillis() - start
+                            Timber.v("${time}ms - ${req.url}")
+                            res
+                        }
+                    }
+                }.build()
         }
     setSingletonImageLoaderFactory { ctx ->
         Timber.i("Image diskCacheSizeBytes=$diskCacheSizeBytes")

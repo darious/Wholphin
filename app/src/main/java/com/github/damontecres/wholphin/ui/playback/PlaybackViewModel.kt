@@ -578,14 +578,18 @@ class PlaybackViewModel
                             ?.firstOrNull()
                     }
 
+                onFirstReady = null
                 trickPlayInfo?.let { trickplayInfo ->
                     mediaSource.runTimeTicks?.ticks?.let { duration ->
-                        viewModelScope.launchIO {
-                            prefetchTrickplay(
-                                duration,
-                                trickplayInfo,
-                                mediaSource.id?.toUUIDOrNull(),
-                            )
+                        // These are large images, so wait for the video to start first
+                        onFirstReady = {
+                            viewModelScope.launchIO {
+                                prefetchTrickplay(
+                                    duration,
+                                    trickplayInfo,
+                                    mediaSource.id?.toUUIDOrNull(),
+                                )
+                            }
                         }
                     }
                 }
@@ -1108,7 +1112,14 @@ class PlaybackViewModel
                 )
             }
 
+        @Volatile
+        private var onFirstReady: (() -> Unit)? = null
+
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+                onFirstReady?.invoke()
+                onFirstReady = null
+            }
             if (playbackState == Player.STATE_ENDED) {
                 Timber.v("Playback state is STATE_ENDED")
                 viewModelScope.launchDefault {

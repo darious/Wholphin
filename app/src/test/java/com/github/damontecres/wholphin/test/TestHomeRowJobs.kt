@@ -12,8 +12,10 @@ import com.github.damontecres.wholphin.services.HomePageSettingsSource
 import com.github.damontecres.wholphin.services.HomeRowConfigDisplay
 import com.github.damontecres.wholphin.services.HomeSettingsService
 import com.github.damontecres.wholphin.services.NavDrawerService
+import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.ui.main.HomeViewModel
+import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.util.EmptyStringProvider
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
 import com.github.damontecres.wholphin.util.WholphinDispatchers
@@ -64,6 +66,7 @@ class TestHomeRowJobs {
             ),
         )
     private val dummyRowState = HomeRowLoadingState.Success(EmptyStringProvider, emptyList())
+    private val navigationManager = NavigationManager()
     private lateinit var viewModel: HomeViewModel
 
     @Before
@@ -73,23 +76,25 @@ class TestHomeRowJobs {
         every { settingsService.currentSettings } returns MutableStateFlow(HomePageResolvedSettings.EMPTY)
         coEvery { preferences.getCurrent() } returns UserPreferences(AppPreferences.getDefaultInstance(), null)
         coEvery { nav.getAllUserLibraries(any(), any()) } returns emptyList()
-        viewModel =
-            HomeViewModel(
-                context = mockk(),
-                navigationManager = mockk(),
-                serverRepository = repository,
-                serverReportService = mockk(),
-                navDrawerService = nav,
-                homeSettingsService = settingsService,
-                homeDataService = data,
-                favoriteWatchManager = mockk(),
-                datePlayedService = mockk(relaxed = true),
-                backdropService = mockk(),
-                userPreferencesService = preferences,
-                mediaManagementService = mockk(),
-                latestNextUpService = mockk(),
-            )
+        viewModel = createViewModel()
     }
+
+    private fun createViewModel() =
+        HomeViewModel(
+            context = mockk(),
+            navigationManager = navigationManager,
+            serverRepository = repository,
+            serverReportService = mockk(),
+            navDrawerService = nav,
+            homeSettingsService = settingsService,
+            homeDataService = data,
+            favoriteWatchManager = mockk(),
+            datePlayedService = mockk(relaxed = true),
+            backdropService = mockk(),
+            userPreferencesService = preferences,
+            mediaManagementService = mockk(),
+            latestNextUpService = mockk(),
+        )
 
     @After
     fun tearDown() {
@@ -155,4 +160,40 @@ class TestHomeRowJobs {
             assertSame(viewModel.viewModelScope, captured)
             assertTrue(captured.isActive)
         }
+
+    private fun loadsWhenOpeningIntent(destination: Destination?) =
+        runTest(dispatcher) {
+            var loads = 0
+            coEvery { data.fetchDataForRow(any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+                loads++
+                dummyRowState
+            }
+            every { repository.currentUserDtoFlow } returns MutableStateFlow(user)
+            every { repository.currentUserDto } returns user
+            every { settingsService.currentSettings } returns MutableStateFlow(settings)
+
+            navigationManager.openingIntents.value = 1
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            assertEquals(0, loads)
+
+            destination?.let { navigationManager.backStack.add(it) }
+            navigationManager.openingIntents.value = 0
+            advanceUntilIdle()
+            assertEquals(if (destination == null) 1 else 0, loads)
+
+            if (destination != null) {
+                navigationManager.backStack.removeAt(1)
+                viewModel.init()
+                advanceUntilIdle()
+                assertEquals(1, loads)
+            }
+            viewModel.viewModelScope.cancel()
+        }
+
+    @Test
+    fun rowsAreNotLoadedUntilReturningFromPageOpenedByIntent() = loadsWhenOpeningIntent(Destination.Favorites)
+
+    @Test
+    fun rowsAreLoadedIfIntentStaysOnHome() = loadsWhenOpeningIntent(null)
 }

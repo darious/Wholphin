@@ -237,6 +237,26 @@ class ServerRepositoryTest {
         }
 
     @Test
+    fun `Changing to the current user does not sign in again`() =
+        runTest {
+            val user = user.copy(pin = null)
+            every { mockJellyfinServerDao.addOrUpdateServer(any()) } just Runs
+            every { mockJellyfinServerDao.addOrUpdateUser(any()) } returns user
+            every { mockJellyfinServerDao.getServer(serverId) } returns JellyfinServerUsers(server, listOf(user))
+            val serverRepository = create()
+
+            val first = serverRepository.tryChangeUser(server.id, user.id)
+            assertEquals(first, serverRepository.tryChangeUser(server.id, user.id))
+            coVerify(exactly = 1) { mockUserApi.getCurrentUser() }
+
+            // But does if there is a new access token
+            val newUser = user.copy(accessToken = "new")
+            every { mockJellyfinServerDao.getServer(serverId) } returns JellyfinServerUsers(server, listOf(newUser))
+            serverRepository.tryChangeUser(server.id, user.id)
+            coVerify(exactly = 2) { mockUserApi.getCurrentUser() }
+        }
+
+    @Test
     fun `Test remove user`() =
         runTest {
             coEvery { mockJellyfinServerDao.deleteUser(any(), any()) } just Runs

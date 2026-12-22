@@ -26,6 +26,7 @@ import com.github.damontecres.wholphin.ui.combinePair
 import com.github.damontecres.wholphin.ui.data.RowColumn
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
+import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.ui.util.EmptyStringProvider
 import com.github.damontecres.wholphin.util.ExceptionHandler
@@ -38,6 +39,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +50,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.model.api.BaseItemKind
 import timber.log.Timber
@@ -110,22 +113,42 @@ class HomeViewModel
                     }
                     dataLoadingJob =
                         viewModelScope.launchIO {
-                            loadHomeRows(userDto, settings)
+                            if (isStaying()) loadHomeRows(userDto, settings)
                         }
                 }
         }
 
-        fun init() {
+        /**
+         * If the app was opened by an intent, such as to play something, wait for it to be handled
+         *
+         * Otherwise all of the rows would be fetched just when playback needs the network & CPU to start
+         *
+         * @return false if the intent opened another page, then [init] is called when returning to this one
+         */
+        private suspend fun isStaying(): Boolean {
+            // When the activity is restarted, the intent is delivered right after the page starts
+            withContext(WholphinDispatchers.Main) { yield() }
+            if (navigationManager.openingIntents.value == 0) return true
+            Timber.d("Waiting for intent")
+            navigationManager.openingIntents.first { it == 0 }
+            return withContext(WholphinDispatchers.Main) { navigationManager.backStack.lastOrNull() is Destination.Home }
+        }
+
+        /**
+         * @param restart whether to start over if already loading, because something changed
+         */
+        fun init(restart: Boolean = false) {
             viewModelScope.launchIO {
                 Timber.d("init HomeViewModel")
                 serverRepository.currentUserDto?.let { userDto ->
+                    if (restart) dataLoadingJob?.cancelAndJoin()
                     if (dataLoadingJob?.isActive == false) {
                         val settings =
                             homeSettingsService.currentSettings.first { it != HomePageResolvedSettings.EMPTY }
                         if (userDto.id == settings.userId) {
                             dataLoadingJob =
                                 viewModelScope.launchIO {
-                                    loadHomeRows(userDto, settings)
+                                    if (isStaying()) loadHomeRows(userDto, settings)
                                 }
                         } else {
                             Timber.d(
@@ -295,7 +318,7 @@ class HomeViewModel
         ) = viewModelScope.launch(ExceptionHandler() + WholphinDispatchers.IO) {
             favoriteWatchManager.setWatched(itemId, played)
             withContext(WholphinDispatchers.Main) {
-                init()
+                init(restart = true)
             }
         }
 
@@ -305,7 +328,7 @@ class HomeViewModel
         ) = viewModelScope.launch(ExceptionHandler() + WholphinDispatchers.IO) {
             favoriteWatchManager.setFavorite(itemId, favorite)
             withContext(WholphinDispatchers.Main) {
-                init()
+                init(restart = true)
             }
         }
 
@@ -350,7 +373,7 @@ class HomeViewModel
                 viewModelScope.launchDefault {
                     serverRepository.currentUser?.id?.let { userId ->
                         latestNextUpService.removeFromNextUp(userId, item)
-                        init()
+                        init(restart = true)
                     }
                 }
             } else {
