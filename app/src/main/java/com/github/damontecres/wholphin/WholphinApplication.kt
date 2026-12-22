@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin
 import android.app.Application
 import android.os.Build
 import android.os.StrictMode
+import android.system.Os
 import android.util.Log
 import androidx.compose.runtime.Composer
 import androidx.compose.runtime.ExperimentalComposeRuntimeApi
@@ -54,6 +55,9 @@ class WholphinApplication :
 
     override fun onCreate() {
         super.onCreate()
+        // The fontconfig inside libass has no usable cache directory by default, so it would scan every
+        // system font each time a video with an ASS subtitle track starts
+        Os.setenv("XDG_CACHE_HOME", cacheDir.path, true)
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(
                 StrictMode.ThreadPolicy
