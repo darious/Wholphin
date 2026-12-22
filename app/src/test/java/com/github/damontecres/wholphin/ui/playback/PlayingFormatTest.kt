@@ -212,4 +212,48 @@ class PlayingFormatTest {
         assertEquals(MediaFormat.HD, format(1280, 720))
         assertEquals(null, format(720, 576))
     }
+
+    @Test
+    fun `Video in a file`() {
+        fun badges(
+            range: VideoRangeType,
+            name: String?,
+            codec: String = "hevc",
+        ) = PlayingFormat.sourceVideoBadges(video(range, codec), name)
+
+        assertEquals(
+            listOf(MediaFormat.ULTRA_HD, MediaFormat.DOLBY_VISION, MediaFormat.HEVC),
+            badges(VideoRangeType.DOVI_WITH_EL, "Dolby Vision").map { it.format },
+        )
+        assertEquals(
+            listOf(MediaFormat.ULTRA_HD, MediaFormat.HDR10_PLUS, MediaFormat.AV1),
+            badges(VideoRangeType.HDR10_PLUS, "HDR10+", "av1").map { it.format },
+        )
+        assertEquals(
+            listOf(MediaFormat.ULTRA_HD, MediaFormat.H264),
+            badges(VideoRangeType.SDR, null, "h264").map { it.format },
+        )
+        assertEquals(
+            listOf(FormatBadge("Invalid Dolby Vision"), FormatBadge("WMV3")),
+            badges(VideoRangeType.DOVI_INVALID, "Invalid Dolby Vision", "wmv3").drop(1),
+        )
+    }
+
+    @Test
+    fun `Audio in a file`() {
+        fun badges(
+            codec: String,
+            profile: String? = null,
+            layout: String = "5.1",
+        ) = PlayingFormat.sourceAudioBadges(audio(codec, profile, layout))
+
+        assertEquals(
+            listOf(FormatBadge(MediaFormat.DOLBY_ATMOS), FormatBadge("7.1", speakers = PlayingFormat.speakersOf("7.1"))),
+            badges("truehd", "Dolby TrueHD + Dolby Atmos", "7.1"),
+        )
+        assertEquals(MediaFormat.DTS_HD_MA, badges("dts", "DTS-HD MA").first().format)
+        assertEquals(MediaFormat.DTS_X, badges("dts", "DTS-HD MA + DTS:X").first().format)
+        assertEquals(listOf("MP3", "2.0"), badges("mp3", layout = "stereo").map { it.label })
+        assertEquals(FormatBadge("WMAV2"), badges("wmav2").first())
+    }
 }

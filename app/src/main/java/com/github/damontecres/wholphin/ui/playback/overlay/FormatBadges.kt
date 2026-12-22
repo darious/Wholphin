@@ -32,12 +32,13 @@ import com.github.damontecres.wholphin.ui.playback.Speaker
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 
 /**
- * Shows the video, HDR and audio formats being played
+ * Shows video, HDR and audio formats as logos, or as text for those without one
  */
 @Composable
 fun FormatBadges(
     badges: List<FormatBadge>,
     modifier: Modifier = Modifier,
+    color: Color = badgeColor,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -47,19 +48,19 @@ fun FormatBadges(
         badges.forEach { badge ->
             val logo = badge.format?.let(::logoFor)
             if (badge.speakers.isNotEmpty()) {
-                SpeakerBadge(badge.label, badge.speakers)
+                SpeakerBadge(badge.label, badge.speakers, color)
             } else if (logo != null) {
                 Icon(
                     painter = painterResource(logo.drawable),
                     contentDescription = badge.label,
-                    tint = badgeColor,
+                    tint = color,
                     modifier =
                         Modifier
                             .height(logo.height)
                             .aspectRatio(logo.aspectRatio),
                 )
             } else {
-                FormatTextBadge(badge.label)
+                FormatTextBadge(badge.label, color)
             }
         }
     }
@@ -68,18 +69,19 @@ fun FormatBadges(
 @Composable
 private fun FormatTextBadge(
     text: String,
+    color: Color,
     modifier: Modifier = Modifier,
 ) {
     Text(
         text = text,
-        color = badgeColor,
+        color = color,
         fontSize = 12.sp,
         lineHeight = 14.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         modifier =
             modifier
-                .border(1.dp, badgeColor, RoundedCornerShape(3.dp))
+                .border(1.dp, color, RoundedCornerShape(3.dp))
                 .padding(horizontal = 5.dp, vertical = 1.dp),
     )
 }
@@ -91,6 +93,7 @@ private fun FormatTextBadge(
 private fun SpeakerBadge(
     text: String,
     speakers: Set<Speaker>,
+    color: Color,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -98,7 +101,7 @@ private fun SpeakerBadge(
         modifier =
             modifier
                 .size(width = 38.dp, height = 24.dp)
-                .border(1.dp, badgeColor, RoundedCornerShape(3.dp))
+                .border(1.dp, color, RoundedCornerShape(3.dp))
                 .drawBehind {
                     val inset = 4.5.dp.toPx()
                     val radius = 1.75.dp.toPx()
@@ -109,16 +112,16 @@ private fun SpeakerBadge(
                                 inset + it.y * (size.height - 2 * inset),
                             )
                         if (it == Speaker.SUBWOOFER) {
-                            drawRect(badgeColor, center - Offset(radius, radius), Size(radius * 2, radius * 2))
+                            drawRect(color, center - Offset(radius, radius), Size(radius * 2, radius * 2))
                         } else {
-                            drawCircle(badgeColor, radius, center)
+                            drawCircle(color, radius, center)
                         }
                     }
                 },
     ) {
         Text(
             text = text,
-            color = badgeColor,
+            color = color,
             fontSize = 10.sp,
             lineHeight = 10.sp,
             fontWeight = FontWeight.Bold,
