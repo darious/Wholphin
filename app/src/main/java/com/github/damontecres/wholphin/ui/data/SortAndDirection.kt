@@ -23,8 +23,23 @@ data class SortAndDirection(
                 ItemSortBy.SORT_NAME,
                 SortOrder.ASCENDING,
             )
+
+        /**
+         * The items within a collection are in release order, unless the user picks another
+         *
+         * This is explicit because servers don't always use the collection's display order for [ItemSortBy.DEFAULT]
+         */
+        val COLLECTION_DEFAULT =
+            SortAndDirection(
+                ItemSortBy.PREMIERE_DATE,
+                SortOrder.ASCENDING,
+            )
     }
 }
+
+/** Use [SortAndDirection.COLLECTION_DEFAULT] if there isn't a specific sort */
+fun SortAndDirection?.orCollectionDefault(): SortAndDirection =
+    this?.takeIf { it.sort != ItemSortBy.DEFAULT } ?: SortAndDirection.COLLECTION_DEFAULT
 
 fun SortOrder.flip() = if (this == SortOrder.ASCENDING) SortOrder.DESCENDING else SortOrder.ASCENDING
 

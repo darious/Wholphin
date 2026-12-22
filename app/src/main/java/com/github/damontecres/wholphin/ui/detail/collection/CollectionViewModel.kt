@@ -29,6 +29,7 @@ import com.github.damontecres.wholphin.ui.collectLatestIn
 import com.github.damontecres.wholphin.ui.data.RowColumn
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.data.letterPosition
+import com.github.damontecres.wholphin.ui.data.orCollectionDefault
 import com.github.damontecres.wholphin.ui.detail.music.addToQueue
 import com.github.damontecres.wholphin.ui.formatTypeName
 import com.github.damontecres.wholphin.ui.launchDefault
@@ -67,8 +68,6 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
-import org.jellyfin.sdk.model.api.ItemSortBy
-import org.jellyfin.sdk.model.api.SortOrder
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import timber.log.Timber
 import java.util.UUID
@@ -133,7 +132,7 @@ class CollectionViewModel
                     _state.update {
                         it.copy(
                             itemFilter = libraryDisplayInfo.filter,
-                            sortAndDirection = libraryDisplayInfo.sortAndDirection,
+                            sortAndDirection = libraryDisplayInfo.sortAndDirection.orCollectionDefault(),
                         )
                     }
                 }
@@ -516,10 +515,7 @@ data class CollectionState(
     val loadingState: LoadingState = LoadingState.Pending,
     val collection: BaseItem? = null,
     val sortAndDirection: SortAndDirection =
-        SortAndDirection(
-            ItemSortBy.DEFAULT,
-            SortOrder.ASCENDING,
-        ),
+        SortAndDirection.COLLECTION_DEFAULT,
     val itemFilter: GetItemsFilter = GetItemsFilter(),
     val viewOptions: CollectionViewOptions = CollectionViewOptions(),
     val items: List<BaseItem?> = emptyList(),
