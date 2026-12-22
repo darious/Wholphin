@@ -120,6 +120,18 @@ class TestFavoritesViewModel {
     private val empty = emptyList<BaseItem>()
 
     @Test
+    fun `removing a favorite does not change whether it is watched`() =
+        runTest {
+            val itemId = UUID.randomUUID()
+            coEvery { favoriteWatchManager.setFavorite(any(), any()) } returns mockk()
+
+            createViewModel().createTypedProvider(BaseItemKind.MOVIE).setFavorite(0, itemId, false)
+
+            coVerify(timeout = 5_000) { favoriteWatchManager.setFavorite(itemId, false) }
+            coVerify(exactly = 0) { favoriteWatchManager.setWatched(any(), any()) }
+        }
+
+    @Test
     fun `letter jump counts matching favorites and uses loaded total for descending sort`() =
         runTest {
             val request = slot<GetItemsRequest>()

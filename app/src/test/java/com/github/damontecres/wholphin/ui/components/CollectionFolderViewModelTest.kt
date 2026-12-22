@@ -10,6 +10,7 @@ import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.successQueryResult
 import com.github.damontecres.wholphin.ui.successResponse
+import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.GetAlbumArtistsHandler
 import com.github.damontecres.wholphin.util.GetArtistsHandler
 import com.github.damontecres.wholphin.util.GetItemsRequestHandler
@@ -24,11 +25,14 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.slot
 import io.mockk.unmockkObject
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.operations.LibraryApi
@@ -138,6 +142,32 @@ class CollectionFolderViewModelTest {
         useSeriesForPrimary = false,
         defaultViewOptions = viewOptions,
     )
+
+    @Test
+    fun `a slow response for an earlier sort is ignored`() =
+        runTest(testDispatcher) {
+            val slow = CompletableDeferred<Unit>()
+            coEvery { GetItemsRequestHandler.execute(mockApi, any()) } coAnswers {
+                if (secondArg<GetItemsRequest>().sortOrder == listOf(SortOrder.DESCENDING)) {
+                    // Even if the response had already arrived when it was cancelled
+                    withContext(NonCancellable) { slow.await() }
+                    successQueryResult(totalRecordCount = 1)
+                } else {
+                    successQueryResult(totalRecordCount = 2)
+                }
+            }
+            val viewModel = createViewModel(GetItemsFilter())
+            advanceUntilIdle()
+
+            viewModel.onSortChange(SortAndDirection(ItemSortBy.SORT_NAME, SortOrder.DESCENDING), true, GetItemsFilter())
+            advanceUntilIdle()
+            viewModel.onSortChange(SortAndDirection(ItemSortBy.SORT_NAME, SortOrder.ASCENDING), true, GetItemsFilter())
+            advanceUntilIdle()
+            slow.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(2, (viewModel.state.value.items as DataLoadingState.Success).data.size)
+        }
 
     /** Counting via /Items would return every song and album, overshooting the artist grid */
     @Test
