@@ -59,6 +59,11 @@ sealed class Destination(
     @Serializable
     data class Search(
         val query: String = "",
+        /**
+         * Non-zero to open with the text box focused and the keyboard up. Use a new value each time (eg the time), so that
+         * a search page that is already open is replaced by a fresh one.
+         */
+        val startTyping: Long = 0L,
     ) : Destination()
 
     data object UserAppPreferences : Destination(true)
