@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -94,6 +95,7 @@ fun SearchPage(
     initialQuery: String,
     userPreferences: UserPreferences,
     modifier: Modifier = Modifier,
+    startTyping: Boolean = false,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val focusManager = LocalFocusManager.current
@@ -335,6 +337,18 @@ fun SearchPage(
                                 }
                             },
                 )
+
+                // Opened to type a search (eg from another app): focus the text box and show the keyboard, once
+                var startedTyping by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    if (startTyping && !startedTyping) {
+                        startedTyping = true
+                        textFieldFocusRequester.tryRequestFocus()
+                        isSearchActive = true
+                        withFrameNanos { }
+                        keyboardController?.show()
+                    }
+                }
 
                 ExpandableFaButton(
                     title = R.string.view_options,

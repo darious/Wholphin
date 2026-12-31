@@ -374,6 +374,7 @@ fun DestinationContent(
             LaunchedEffect(Unit) { onClearBackdrop.invoke() }
             SearchPage(
                 initialQuery = destination.query,
+                startTyping = destination.startTyping != 0L,
                 userPreferences = preferences,
                 modifier = modifier,
             )

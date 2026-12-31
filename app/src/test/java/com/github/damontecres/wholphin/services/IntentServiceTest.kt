@@ -26,9 +26,15 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
+import org.jellyfin.sdk.api.client.extensions.userViewApi
 import org.jellyfin.sdk.api.operations.LibraryApi
+import org.jellyfin.sdk.api.operations.UserViewApi
 import org.jellyfin.sdk.model.UUID
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.CollectionType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -44,6 +50,7 @@ class IntentServiceTest {
     private val serverRepository: ServerRepository = mockk()
     private val userPreferencesService: UserPreferencesService = mockk()
     private val libraryApi: LibraryApi = mockk()
+    private val userViewApi: UserViewApi = mockk()
 
     lateinit var intentService: IntentService
 
@@ -62,6 +69,7 @@ class IntentServiceTest {
     fun setup() {
         intentService = IntentService(api, serverRepository, userPreferencesService)
         every { api.libraryApi } returns libraryApi
+        every { api.userViewApi } returns userViewApi
         coEvery { libraryApi.getItem(itemId) } returns successResponse(movie(itemId))
     }
 
@@ -371,6 +379,7 @@ class IntentServiceTest {
             assertIs<Destination.Search>(first)
 
             assertEquals("", first.query)
+            assertNotEquals(0L, first.startTyping)
         }
 
     @Test
@@ -393,6 +402,7 @@ class IntentServiceTest {
             assertIs<Destination.Search>(first)
 
             assertEquals("", first.query)
+            assertNotEquals(0L, first.startTyping)
         }
 
     @Test
@@ -416,6 +426,7 @@ class IntentServiceTest {
             assertIs<Destination.Search>(first)
 
             assertEquals(query, first.query)
+            assertEquals(0L, first.startTyping)
         }
 
     @Test
@@ -543,5 +554,63 @@ class IntentServiceTest {
             assertEquals(itemId, second.itemId)
 
             coVerify { libraryApi.getItem(itemId) }
+        }
+
+    private val moviesLibraryId = UUID.randomUUID()
+    private val showsLibraryId = UUID.randomUUID()
+
+    private fun library(
+        id: UUID,
+        collectionType: CollectionType,
+    ) = BaseItemDto(id = id, type = BaseItemKind.COLLECTION_FOLDER, collectionType = collectionType)
+
+    private fun setupLibraries() {
+        coEvery { userViewApi.getUserViews(userId = currentUser.user.id) } returns
+            mockQueryResult(
+                listOf(
+                    library(moviesLibraryId, CollectionType.MOVIES),
+                    library(showsLibraryId, CollectionType.TVSHOWS),
+                    library(UUID.randomUUID(), CollectionType.TVSHOWS),
+                ),
+            )
+    }
+
+    private fun libraryIntent(uri: String) =
+        Intent().apply {
+            action = Intent.ACTION_VIEW
+            data = uri.toUri()
+        }
+
+    @Test
+    fun `Test parseIntent with library data URL opens the first library of that type`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            setupLibraries()
+
+            for ((type, expected) in listOf("tvshows" to showsLibraryId, "movies" to moviesLibraryId)) {
+                val result = intentService.parseIntent(libraryIntent("wholphin://library?type=$type"))
+                assertIs<IntentResult.Target>(result)
+                assertTrue(result.addHomeToBackStack)
+                assertEquals(1, result.destinations.size)
+                val first = result.destinations.first()
+                assertIs<Destination.MediaItem>(first)
+                assertEquals(expected, first.itemId)
+                assertEquals(BaseItemKind.COLLECTION_FOLDER, first.type)
+                assertEquals(CollectionType.fromName(type), first.collectionType)
+            }
+        }
+
+    @Test
+    fun `Test parseIntent with library the user does not have goes home`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            setupLibraries()
+
+            for (uri in listOf("wholphin://library?type=music", "wholphin://library?type=nonsense", "wholphin://library")) {
+                val result = intentService.parseIntent(libraryIntent(uri))
+                assertIs<IntentResult.Target>(result)
+                assertTrue(result.addHomeToBackStack)
+                assertEquals(0, result.destinations.size)
+            }
         }
 }

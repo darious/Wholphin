@@ -24,7 +24,7 @@ Action: `android.intent.action.SEARCH`
 Shorthand action: `search`
 
 Parameters:
-- `query` - Optional, prepopulate the search field
+- `query` - Optional, prepopulate the search field. Without it, the search field is focused with the keyboard open, ready to type
 
 
 ### Examples
@@ -79,6 +79,22 @@ adb shell am start \
 URI based
 ```bash
 adb shell am start -d 'wholphin://view?itemId=5cf8f8e7-2a5f-4aa9-8c12-ddf63d42ee6d'
+```
+
+## Library
+
+This opens the user's first library of a type, such as their TV shows or movies. If they have none, it goes to the home screen.
+
+Shorthand action: `library` (URI host only)
+
+Parameters:
+- `type` - the library's collection type, eg `tvshows`, `movies`, `music`, `livetv`
+
+### Examples
+
+```bash
+adb shell am start -d 'wholphin://library?type=tvshows'
+adb shell am start -d 'wholphin://library?type=movies'
 ```
 
 ## Playback

@@ -11,7 +11,9 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import kotlinx.coroutines.flow.first
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
+import org.jellyfin.sdk.api.client.extensions.userViewApi
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.CollectionType
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import timber.log.Timber
 import javax.inject.Inject
@@ -55,7 +57,13 @@ class IntentService
 
             if (action == Intent.ACTION_SEARCH || action == "search") {
                 val query = intent.getStringParam(SearchManager.QUERY)
-                return IntentResult.Target(listOf(Destination.Search(query ?: "")))
+                // With nothing to search for yet, open the keyboard so the user can type straight away
+                val startTyping = if (query.isNullOrBlank()) System.currentTimeMillis() else 0L
+                return IntentResult.Target(listOf(Destination.Search(query ?: "", startTyping)))
+            }
+
+            if (action == "library") {
+                return IntentResult.Target(listOfNotNull(getLibraryDestination(intent)))
             }
 
             val itemId = intent.getStringParam("itemId")?.toUUIDOrNull()
@@ -152,6 +160,29 @@ class IntentService
             } else {
                 IntentResult.Error("Auto sign-in not enabled")
             }
+        }
+
+        /**
+         * The user's first library of the requested `type` (a collection type such as `movies` or `tvshows`),
+         * or null (the home page) if there is none
+         */
+        private suspend fun getLibraryDestination(intent: Intent): Destination? {
+            val type = intent.getStringParam("type")?.let(CollectionType::fromNameOrNull)
+            val userId =
+                serverRepository.current.value
+                    ?.user
+                    ?.id
+            if (type == null || userId == null) {
+                Timber.w("Cannot open library type=%s for user=%s", intent.getStringParam("type"), userId)
+                return null
+            }
+            val library =
+                api.userViewApi
+                    .getUserViews(userId = userId)
+                    .content.items
+                    .firstOrNull { it.collectionType == type }
+            if (library == null) Timber.w("User has no %s library", type)
+            return library?.let { Destination.MediaItem(it.id, it.type, it.collectionType) }
         }
 
         private fun Intent.getStringParam(key: String) = getStringExtra(key) ?: data?.getQueryParameter(key)
